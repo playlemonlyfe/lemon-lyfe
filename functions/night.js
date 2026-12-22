@@ -3,6 +3,38 @@
    Mirrors doResolve() in the game file. */
 const eng = require('./engine');
 const clone = o => JSON.parse(JSON.stringify(o));
+const own = (o, k) => typeof k === 'string' && !!o && Object.prototype.hasOwnProperty.call(o, k); // so "__proto__" is never taken for a player
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+
+/* Players' phones write their own orders, so nothing in them can be trusted. Rebuild them from known fields,
+   whole numbers, real corners and real crews only: one malformed order must not stop the night for everyone. */
+const MAX_ATTACKS = 10, TOP = 1e6;
+function cleanOrders(state, o) {
+  const total = (state.corners || []).length, P = state.players || {};
+  const num = v => { v = Math.trunc(Number(v)); return Number.isFinite(v) ? Math.max(0, Math.min(TOP, v)) : 0; };
+  const idx = (v, n) => { v = typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)) ? Number(v) : -1; return Number.isInteger(v) && v >= 0 && v < n ? v : null; };
+  const counts = m => { const r = {}; if (isObj(m)) for (const k of Object.keys(m)) { const i = idx(k, total); if (i != null) r[i] = num(m[k]); } return r; };
+  const out = { uid: o.uid, gameId: o.gameId, day: o.day, buy: {}, place: counts(o.place), recruits: counts(o.recruits), attacks: [], loan: !!o.loan, repay: num(o.repay), breakAlly: !!o.breakAlly };
+  const buy = isObj(o.buy) ? o.buy : {};
+  for (const k of ['weapon', 'sugar', 'whip', 'rep', 'soldiers']) out.buy[k] = num(buy[k]);
+  const to = idx(o.recruitsTo, total);
+  if (to != null) out.recruitsTo = to;
+  for (const a of (Array.isArray(o.attacks) ? o.attacks : []).slice(0, MAX_ATTACKS)) {
+    const from = idx(a && a.from, total), at = idx(a && a.to, total);
+    if (from != null && at != null) out.attacks.push({ from, to: at, n: num(a.n), retreatAt: num(a.retreatAt) });
+  }
+  if (isObj(o.move)) {
+    const from = idx(o.move.from, total), at = idx(o.move.to, total);
+    if (from != null && at != null) out.move = { from, to: at, n: num(o.move.n) };
+  }
+  if (isObj(o.trick) && own(eng.TRICKS, o.trick.k)) {
+    const it = idx(o.trick.it, total / 4), t = { k: o.trick.k };
+    if (it != null) t.it = it;
+    if (own(P, o.trick.v)) t.v = o.trick.v;
+    out.trick = t;
+  }
+  return out;
+}
 
 function nextState(state, orderDocs, now, force) {
   if (!state) return null;
@@ -10,7 +42,7 @@ function nextState(state, orderDocs, now, force) {
   if (cur.status !== 'setup' && cur.status !== 'active') return null;
   const om = {};
   for (const { id, obj } of orderDocs) {
-    if (obj && obj.uid === id && obj.gameId === cur.gameId && obj.day === cur.day) om[id] = obj;
+    if (obj && obj.uid === id && obj.gameId === cur.gameId && obj.day === cur.day && own(cur.players, id)) om[id] = cleanOrders(cur, obj);
   }
   const humans = eng.humansAlive(cur);
   const all = humans.length > 0 && humans.every(u => om[u]);
@@ -28,19 +60,20 @@ function dueAt(state) {
   return typeof state.nextResolveAt === 'number' ? state.nextResolveAt : null;
 }
 
-module.exports = { nextState, dueAt };
+module.exports = { nextState, dueAt, cleanOrders };
 
 /* Players' in-game requests (alliances, conceding, surrender, tester tools).
    Mirrors the action handlers in the game file; returns the new state or null if not allowed. */
 function applyAct(state, actor, kind, args, tester) {
   const st = clone(state), P = st.players || {}, me = P[actor], u = args && args.u, day = st.day;
-  if (!me) return null;
+  if (!me || !own(P, actor)) return null;
+  if (kind.startsWith('ally-') && !own(P, u)) return null;
   const set = (id, patch) => { P[id] = Object.assign({}, P[id], patch); };
   const offers = (id, k, v) => { P[id] = Object.assign({}, P[id], { offers: Object.assign({}, P[id].offers, { [k]: v }) }); };
   switch (kind) {
     case 'ally-propose': if (!eng.canAlly(st, actor, u)) return null; offers(u, actor, day); break;
-    case 'ally-cancel': if (!P[u]) return null; offers(u, actor, 0); break;
-    case 'ally-decline': if (!P[u]) return null; offers(actor, u, 0); break;
+    case 'ally-cancel': offers(u, actor, 0); break;
+    case 'ally-decline': offers(actor, u, 0); break;
     case 'ally-accept': {
       if (!eng.canAlly(st, actor, u) || !eng.offerFrom(st, actor, u)) return null;
       const T = eng.ALLY_TURNS, Q = P[u];
@@ -49,7 +82,7 @@ function applyAct(state, actor, kind, args, tester) {
       offers(actor, u, 0); offers(u, actor, 0); break;
     }
     case 'concede': if (st.status !== 'active') return null; set(actor, { cpu: 'conceded', cpuNote: true, style: me.style || 'turtle' }); break;
-    case 'reclaim': set(actor, { cpu: null, missed: 0 }); break;
+    case 'reclaim': if (me.cpu !== 'idle') return null; set(actor, { cpu: null, missed: 0 }); break;
     case 'sur-decline': set(actor, { declinedSurrender: true }); break;
     case 'sur-accept': if (!eng.surrenderAvail(st, actor)) return null; Object.assign(st, { status: 'over', winner: actor, endReason: 'surrender' }); break;
     case 'pause': {
@@ -58,7 +91,7 @@ function applyAct(state, actor, kind, args, tester) {
       else Object.assign(st, { paused: true, pauseLeft: Math.max(0, st.nextResolveAt - Date.now()) });
       break;
     }
-    case 'start': if (st.hostId !== actor || st.status !== 'lobby') return null; return clone(eng.startFrom(st));
+    case 'start': if (st.hostId !== actor || st.status !== 'lobby' || Object.keys(P).length < 2) return null; return clone(eng.startFrom(st));
     case 'news': if (!tester || st.hostId !== actor) return null; st.news = st.news === false; break;
     default: return null;
   }
@@ -90,6 +123,7 @@ function forgetPlayer(state, uid) {
   } else {
     mine.forEach(k => {
       const p = Object.assign({}, P[k], { name: GONE, ctrl: null });
+      delete p.nick;
       if (st.status !== 'over' && p.alive !== false && !p.bot) Object.assign(p, { cpu: 'conceded', style: p.style || 'turtle' });
       P[k] = p;
     });
@@ -194,33 +228,23 @@ function applyLobby(state, actor, kind, args, now) {
       if (st.status === 'over' || !P[actor] || P[actor].bot || !okChar(a.char)) return null;
       Object.assign(P[actor], { char: a.char, name: crewName(a.char) }); break;
     }
-    case 'add-bot': case 'fill-bots': {
+    case 'add-bot': {
       if (!host || !lobby) return null;
-      const ids = Object.keys(P), room = Math.max(ids.length, st.seats || 6) - ids.length, n = kind === 'fill-bots' ? room : Math.min(1, room);
-      if (n < 1) return null;
+      if (Object.keys(P).length >= (st.seats || 6)) return null;
       const used = Object.values(P).map(p => p.name), styles = Object.keys(eng.BOT_STYLES), taken = new Set(Object.values(P).map(p => p.char).filter(Boolean));
-      let nb = Object.values(P).filter(p => p.bot).length;
-      for (let k = 0; k < n; k++) {
-        const name = eng.BOT_NAMES.find(x => !used.includes(x)) || 'Computer crew', fc = (eng.CHARS.find(c => !taken.has(c.id)) || {}).id || null;
-        used.push(name); if (fc) taken.add(fc);
-        P[rid('b')] = { name, seat: now + k, bot: true, level: st.botLevel || 'normal', style: styles[nb++ % styles.length], char: fc };
-      }
+      const nb = Object.values(P).filter(p => p.bot).length;
+      const name = eng.BOT_NAMES.find(x => !used.includes(x)) || 'Computer crew', fc = (eng.CHARS.find(c => !taken.has(c.id)) || {}).id || null;
+      P[rid('b')] = { name, seat: now, bot: true, level: 'normal', style: styles[nb % styles.length], char: fc };
       break;
     }
-    case 'add-test': {
-      if (!host || !lobby || Object.keys(P).length >= (st.seats || 6)) return null;
-      const n = Object.values(P).filter(p => p.ctrl).length + 1, taken = new Set(Object.values(P).map(p => p.char).filter(Boolean));
-      P[rid('t')] = { name: 'Test crew ' + n, seat: now, ctrl: actor, char: (eng.CHARS.find(c => !taken.has(c.id)) || {}).id || null }; break;
-    }
-    case 'bot-skill': if (!host || !P[a.u] || !P[a.u].bot || !LEVELS.includes(a.l)) return null; P[a.u].level = a.l; break;
-    case 'rm-bot': if (!host || !lobby || !P[a.u] || !P[a.u].bot) return null; delete P[a.u]; break;
-    case 'bot-lvl': if (!host || !LEVELS.includes(a.l)) return null; st.botLevel = a.l; break;
+    case 'bot-skill': if (!host || !own(P, a.u) || !P[a.u].bot || !LEVELS.includes(a.l)) return null; P[a.u].level = a.l; break;
+    case 'rm-bot': if (!host || !lobby || !own(P, a.u) || !P[a.u].bot) return null; delete P[a.u]; break;
     default: return null;
   }
   st.players = P;
   return st;
 }
-const LOBBY_KINDS = ['create', 'reset', 'join', 'set-char', 'add-bot', 'fill-bots', 'add-test', 'bot-skill', 'rm-bot', 'bot-lvl'];
+const LOBBY_KINDS = ['create', 'reset', 'join', 'set-char', 'add-bot', 'bot-skill', 'rm-bot'];
 
 /* Who has sent orders for today, for everyone's "orders in" marks (players can only read their own orders). */
 function readyFor(state, orderDocs) {

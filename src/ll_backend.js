@@ -53,8 +53,9 @@ window.LL=(()=>{
   async function firebaseRaw(){
     const cfg=window.LL_FIREBASE;if(!cfg)throw new Error('Firebase is not set up yet');
     const [A,Au,F]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-auth.js'),import(FB+'firebase-firestore.js')]);
-    const appRef={};
-    const app=A.initializeApp(cfg),auth=Au.getAuth(app);appRef.app=app;
+    const app=A.initializeApp(cfg),auth=Au.getAuth(app);
+    /* call one of our Cloud Functions */
+    const server=async(name,data)=>{const Fn=await import(FB+'firebase-functions.js');return(await Fn.httpsCallable(Fn.getFunctions(app,'northamerica-northeast1'),name)(data)).data};
     await auth.authStateReady();
     if(!auth.currentUser)await Au.signInAnonymously(auth);
     uid=auth.currentUser.uid;
@@ -79,16 +80,15 @@ window.LL=(()=>{
           if(N&&/no credential/i.test(m))return{ok:false,msg:'Add a Google account to this phone first (Settings > Accounts), then try again.'};
           return{ok:false,msg:'Sign-in didn\'t work. Check your connection and try again.'}}},
       /* Delete my account: the server removes the player from every game, deletes their data and the account. */
-      async deleteAccount(){const Fn=await import(FB+'firebase-functions.js');
-        await Fn.httpsCallable(Fn.getFunctions(appRef.app,'northamerica-northeast1'),'deleteAccount')();
+      async deleteAccount(){await server('deleteAccount');
         try{await Au.signOut(auth)}catch(x){}try{const N=nativeAuth();if(N)await N.signOut()}catch(x){}
         try{Object.keys(localStorage).filter(k=>/^(ll-|sc-|llmock)/.test(k)).forEach(k=>localStorage.removeItem(k))}catch(x){}
         location.href=location.pathname+'?deleted=1'},
       async signOut(){if(!confirm('Sign out? Your games stay with your Google account. Sign in again to get them back.'))return;
-        await Au.signOut(auth);try{const N=nativeAuth();if(N)await N.signOut()}catch(x){}try{localStorage.removeItem(LAST);localStorage.removeItem(ACC)}catch(x){}location.href=location.pathname}};
+        await Au.signOut(auth);try{const N=nativeAuth();if(N)await N.signOut()}catch(x){}try{localStorage.removeItem(LAST)}catch(x){}location.href=location.pathname}};
     const fs=F.getFirestore(app);
     const ref=p=>F.doc(fs,'games',code,...p.split('/')),col=p=>F.collection(fs,'games',code,...p.split('/'));
-    const val=s=>s.exists()?JSON.parse(s.data().j):null,wrap=o=>{const d={j:JSON.stringify(o),t:Date.now()};if(o&&o.gameId&&typeof o.status==='string'){d.s=o.status;d.h=o.hostId||'';d.c={};const ps=new Set();for(const k in o.players||{}){ps.add(k);if(o.players[k]&&o.players[k].ctrl){d.c[k]=o.players[k].ctrl;ps.add(o.players[k].ctrl)}}d.p=[...ps];d.lst=(o.status==='lobby'&&o.pub!==false&&Object.keys(o.players||{}).length<(o.seats||6))?1:0}return d};  /* s = game status, h = host, c = test crews and who runs them: the database rules check these */
+    const val=s=>s.exists()?JSON.parse(s.data().j):null,wrap=o=>({j:JSON.stringify(o),t:Date.now()});
     return{
       get:async p=>val(await F.getDoc(ref(p))),
       set:(p,o)=>F.setDoc(ref(p),wrap(o)),
@@ -97,17 +97,15 @@ window.LL=(()=>{
       list:async p=>(await F.getDocs(col(p))).docs.map(d=>({id:d.id,obj:JSON.parse(d.data().j)})),
       listenCol:(p,cb,err)=>F.onSnapshot(col(p),q=>cb(q.docs.map(d=>({id:d.id,obj:JSON.parse(d.data().j)}))),err),
       txn:(p,fn)=>F.runTransaction(fs,async t=>{const s=await t.get(ref(p));const r=fn(val(s));if(r.write!==undefined)t.set(ref(p),wrap(r.write));return r.ret}),
-      /* tester check: a testers/<uid> record, or the access code saved by the old beta (members/<uid>) */
-      testerInfo:async()=>{const r={flag:false,k:null};try{r.flag=(await F.getDoc(F.doc(fs,'testers',uid))).exists()}catch(e){}
-        if(!r.flag)try{const m=await F.getDoc(F.doc(fs,'members',uid));r.k=m.exists()&&m.data().k||null}catch(e){}return r},
+      isTester:async()=>(await F.getDoc(F.doc(fs,'testers',uid))).exists(),
       /* Join Game list: open lobbies with a free seat */
       openGames:async()=>(await F.getDocs(F.query(F.collectionGroup(fs,'game'),F.where('lst','==',1),F.limit(80)))).docs.filter(d=>d.id==='state').map(d=>({code:d.ref.parent.parent.id,obj:JSON.parse(d.data().j)})),
       /* My Account: lifetime stats (written by the server when games end) and nickname */
       myStats:async()=>{const t=await F.getDoc(F.doc(fs,'stats',uid));const g=await F.getDocs(F.query(F.collection(fs,'stats',uid,'games'),F.orderBy('endedAt','desc'),F.limit(5)));return{totals:t.exists()?t.data():null,recent:g.docs.map(d=>d.data())}},
       myNick:async()=>{const p=await F.getDoc(F.doc(fs,'profiles',uid));return p.exists()?p.data().nick||null:null},
-      setNick:async n=>{const Fn=await import(FB+'firebase-functions.js');return(await Fn.httpsCallable(Fn.getFunctions(appRef.app,'northamerica-northeast1'),'setNickname')({nick:n})).data},
+      setNick:n=>server('setNickname',{nick:n}),
       /* "Report name": the server saves it for review */
-      reportName:async(c,u)=>{const Fn=await import(FB+'firebase-functions.js');return(await Fn.httpsCallable(Fn.getFunctions(appRef.app,'northamerica-northeast1'),'reportName')({code:c,u})).data}};
+      reportName:(c,u)=>server('reportName',{code:c,u})};
   }
   function mockRaw(){
     let id=store.get('llmock-uid');if(!id||qs.has('fresh')){id='m'+Math.random().toString(36).slice(2,9);if(!qs.has('fresh'))store.set('llmock-uid',id)}
@@ -128,6 +126,7 @@ window.LL=(()=>{
       list:async p=>listOf(p),
       listenCol:(p,cb)=>{let last;const f=()=>{const l=listOf(p),s=JSON.stringify(l);if(s!==last){last=s;cb(l)}};subs.push(f);later(f);return()=>{}},
       txn:async(p,fn)=>{const r=fn(read(p));if(r.write!==undefined){store.set(K(p),JSON.stringify(r.write));later(fire)}return r.ret},
+      isTester:async()=>qs.has('tester'),
       openGames:async()=>{const r=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i),m=k&&k.match(/^llmock:([A-Z0-9]+):game\/state$/);if(!m)continue;try{const o=JSON.parse(localStorage.getItem(k));if(o&&o.status==='lobby'&&o.pub!==false&&Object.keys(o.players||{}).length<(o.seats||6))r.push({code:m[1],obj:o})}catch(e){}}return r},
       myStats:async()=>qs.has('stats')?{totals:{played:12,wins:5,top2:8,conceded:1,alliances:6,loans:3,streak:2,bestStreak:3,bestRank:1,chars:{zuri:7,liam:3,kenji:2}},recent:[{won:true,rank:1,of:4,char:'zuri',mode:'points',len:'std',endedAt:Date.now()-864e5},{won:false,rank:3,of:4,char:'liam',mode:'points',len:'long',endedAt:Date.now()-3*864e5},{won:false,rank:2,of:3,char:'zuri',mode:'lcs',endedAt:Date.now()-6*864e5}]}:{totals:null,recent:[]},
       myNick:async()=>store.get('llmock-nick')||null,
@@ -154,10 +153,8 @@ window.LL=(()=>{
 
   /* ---------- landing: start or join a game ---------- */
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const newCode=()=>Array.from({length:5},()=>ALPH[Math.floor(Math.random()*ALPH.length)]).join('');
-  const linkFor=c=>location.origin+location.pathname+'?g='+c+(MOCK?'&mock=1':'');
+  const newCode=()=>Array.from(crypto.getRandomValues(new Uint32Array(5)),n=>ALPH[n%ALPH.length]).join('');
   function go(c){code=c;store.set(LAST,c);const u=new URL(location.href);u.searchParams.set('g',c);history.replaceState(null,'',u)}
-  const tutSeen=()=>store.get('sc-tut-done')==='1';
   /* ---------- title screen ---------- */
   function landing(){
     return new Promise(resolve=>{
@@ -280,18 +277,13 @@ window.LL=(()=>{
   const inviteHTML=()=>code?`<div class="llswitch"><button class="linkbtn small" data-ll="switch">Switch game</button></div>`:'';
 
   const css=document.createElement('style');
-  css.textContent=`.llinvite{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-  .llbig{font-family:var(--mono,monospace);font-size:26px;font-weight:600;letter-spacing:.12em}
-  .llswitch{display:flex;justify-content:flex-end;margin:-4px 0 6px}
-  .llbtns{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  css.textContent=`.llswitch{display:flex;justify-content:flex-end;margin:-4px 0 6px}
   .llland h2{font-family:var(--display,inherit);font-size:30px;margin:4px 0 6px}
   .llland .row .btn{flex:1}
   .llcode{flex:1;min-width:0;font:inherit;font-family:var(--mono,monospace);font-size:20px;letter-spacing:.12em;text-transform:uppercase;padding:10px 12px;border:2px solid var(--line,#ccc);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#111)}
   .llmsg{color:var(--bad,#c2372f);font-weight:700;margin:10px 0 0}
-  #ll-acc{text-transform:none;letter-spacing:.02em}
-  .llland .row .btn[data-ll="acc"]{flex:0 0 auto;padding-inline:22px}
   .ttwrap{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0 0 8px}
-  .tthero{position:relative;width:100%;max-width:max(220px,min(360px,calc((100dvh - 446px) * 1.3)))}.ttcrew{position:absolute;left:0;right:0;bottom:3%;display:flex;justify-content:center;z-index:1}.ttcrew::after{content:'';position:absolute;left:2%;right:2%;bottom:-3%;height:9%;background:#d9d5cc;border:3px solid #141414;border-radius:8px;z-index:2}.ttboss{position:relative;z-index:1;width:19%;height:auto;margin:0 -1.6%;filter:drop-shadow(0 2px 0 rgba(0,0,0,.15))}.ttboss:nth-child(odd){transform:translateY(6%)}@media (prefers-reduced-motion:no-preference){.ttboss{animation:ttbob 2.6s calc(var(--k)*-.45s) ease-in-out infinite}}.tt-hero{display:block;width:100%;height:auto}
+  .tthero{position:relative;width:100%;max-width:max(220px,min(360px,calc((100dvh - 446px) * 1.3)))}.tt-hero{display:block;width:100%;height:auto}
   .tttitle{font-family:var(--display,inherit);font-weight:900;font-synthesis:none;font-size:clamp(30px,9.5vw,42px);line-height:1;margin:0;color:var(--lemon,#f7d538);-webkit-text-stroke:2px #141414;paint-order:stroke fill;text-shadow:3px 3px 0 #141414;letter-spacing:.02em;text-align:center}
   .ttsub{margin:0 0 4px;color:var(--ink);opacity:.75;font-weight:700;font-size:15px;text-align:center}
   .ttmenu{display:flex;flex-direction:column;gap:7px;width:100%;max-width:340px}
@@ -319,7 +311,6 @@ window.LL=(()=>{
   .sttile b{font-family:var(--display,inherit);font-size:22px;line-height:1}.sttile span{font-size:11.5px;color:var(--muted);font-weight:700}
   .stfav{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1.5px solid var(--line);border-radius:12px}.stfav>div{display:flex;flex-direction:column;line-height:1.25}
   .strecent{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.strecent li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.strecent li>span:nth-child(2){flex:1}.strecent .ok{color:var(--good)}
-  @media (prefers-reduced-motion:no-preference){.tt-pitcher{animation:ttbob 3s ease-in-out infinite}.tt-cash{animation:ttbob 3s .4s ease-in-out infinite}}
   .tt-sign{transform-origin:170px 190px}
   @media (prefers-reduced-motion:no-preference){.tt-sign{animation:ttsign 11s ease-in-out infinite}}
   @keyframes ttsign{0%,34%{transform:none;opacity:1}
@@ -328,7 +319,7 @@ window.LL=(()=>{
     70%{transform:rotate(27deg);animation-timing-function:cubic-bezier(.5,0,1,1)}
     80%{transform:translate(6px,84px) rotate(78deg);opacity:1}83%{transform:translate(6px,78px) rotate(84deg)}86%{transform:translate(6px,84px) rotate(90deg);opacity:1}
     92%{transform:translate(6px,84px) rotate(90deg);opacity:0}95%{transform:none;opacity:0}100%{transform:none;opacity:1}}
-  @keyframes ttbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}`;
+  `;
   document.head.appendChild(css);
 
 
@@ -372,13 +363,13 @@ window.LL=(()=>{
       draw()})}
 
   /* ---------- testers: see the test controls ----------
-     A tester has a testers/<player id> record (added by hand in the Firebase console), or an access code from the old beta. */
-  const ACC='ll-access';let testerDone;const testerP=new Promise(r=>testerDone=r);
+     A tester has a testers/<player id> record, added by hand in the Firebase console. */
+  let testerDone;const testerP=new Promise(r=>testerDone=r);
 
   async function connect(){
     await ageGate();ageDone(ageBand());
     raw=MOCK?mockRaw():await firebaseRaw();
-    (raw.testerInfo?raw.testerInfo():Promise.resolve({flag:false,k:store.get(ACC)})).then(testerDone,()=>testerDone({flag:false,k:null}));
+    raw.isTester().then(testerDone,()=>testerDone(false));
     try{LL_NICK=await raw.myNick()}catch(e){}
     if(!code)await landing();else store.set(LAST,code);
     return{db:makeDb(raw),uid};
