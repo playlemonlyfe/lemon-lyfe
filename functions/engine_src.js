@@ -8,8 +8,8 @@ const TIERS={
 };
 const CREW_COLORS=['#e4572e','#2a9d8f','#d29a06','#7b5ea7','#3a86c8','#d6457f'];
 const COLOR_NAME={'#e4572e':'red','#2a9d8f':'teal','#d29a06':'gold','#7b5ea7':'purple','#3a86c8':'blue','#d6457f':'pink'};
-const Q=['NW','NE','SW','SE'];const AVES='ABCD';
-const AVE_FULL=['Artisanal Avenue','Bittersweet Street','Citrus Concession','Delightful Drive'],AVE_SHORT=['Artisanal','Bittersweet','Citrus','Delightful'],AVE_SIGN=['Artisanal Ave','Bittersweet St','Citrus Concession','Delightful Dr'],ORD=['1st','2nd','3rd','4th','5th','6th'];
+const Q=['NW','NE','SW','SE'];
+const AVE_SHORT=['Artisanal','Bittersweet','Citrus','Delightful'],AVE_SIGN=['Artisanal Ave','Bittersweet St','Citrus Concession','Delightful Dr'],ORD=['1st','2nd','3rd','4th','5th','6th'];
 const START_SOLDIERS=20,LOCALS=50,OOT_MULT=3, START_CORNERS=10, SOLDIER_COST=10;
 const LOAN_AMT=200,LOAN_OWE=250,LOAN_STEP=50,DAD_PER_CORNER=25;
 const LEN_MIN=15,LEN_MAX=50,CAMP_MAX=30;
@@ -24,10 +24,8 @@ function evToday(s){return s&&s.status==='active'?marketAt(s,s.day):null}
 function nextMarket(s){if(!s||s.news===false)return null;let d=Math.max(MARKET_EVERY,Math.ceil((s.day+1)/MARKET_EVERY)*MARKET_EVERY);if(s.maxDays&&d>s.maxDays)return null;return marketAt(s,d)}
 function marketList(s,n){const out=[];if(!s||s.news===false)return out;let d=Math.max(MARKET_EVERY,Math.ceil(s.day/MARKET_EVERY)*MARKET_EVERY);while(out.length<n&&(!s.maxDays||d<=s.maxDays)){out.push(marketAt(s,d));d+=MARKET_EVERY}return out}
 function interName(s,it){return `${ORD[Math.floor(it/s.cols)]} & ${AVE_SHORT[it%s.cols]}`}
-function streetText(s,e){return STREET[e.k]?STREET[e.k].b:''}
 const recruitCost=s=>{const e=evToday(s);return e&&e.k==='drive'?5:SOLDIER_COST};
 const upCost=(s,t)=>{const e=evToday(s);return t?(e&&e.k==='garage'?Math.round(t.c*.75):t.c):0};
-const truckAt=(s,i)=>false;
 const atkLimit=s=>10;const SD_RAMP=5;
 const WHIP_ATK=[2,3,4,5];const atkLimFor=(s,u)=>WHIP_ATK[(s.players[u]||{}).whip|0]||2;
 const isFight=(s,u,a)=>{const t=s.corners[a.to];return !!(t&&t.o!==u)};  // any corner you go after, empty or held, uses one of your Rideshare's attacks
@@ -49,13 +47,13 @@ const repStr=b=>b<0?fmtB(b):'+'+b;
 
 let pickChar='zuri';const formVals={};
 const iPlayLobby=()=>!!(st&&st.players&&st.players[realMe]);
-let db=null,userCap=null,me=null,realMe=null,hasPrev=false,stateRef=null,st=null,loaded=false,orders={},readyList=null,lobbyWait=null;const ordSubs={};
+let db=null,me=null,realMe=null,hasPrev=false,stateRef=null,st=null,loaded=false,orders={},readyList=null,lobbyWait=null;const ordSubs={};
 const TUT=(()=>{try{return sessionStorage.getItem('ll-tut')==='1'}catch(e){return false}})();
 let tab='board',sel=null,draft=null,draftKey='',dirty=false,canWrite=true,notice='',confirmReset=false;
 let resolving=false,lastAttempt=0,lastPoke=0,pendingRender=false;
 const serverNights=()=>!!window.LL_SERVER&&!TUT&&!/[?&]mock/.test(location.search);
 /* In-game changes go to the server as requests; it checks them and updates the game. Without the server they are written directly. */
-function srvAct(kind,args,direct){if(!serverNights())return direct();const who=['force','undo','pause','news','create','reset','join','add-bot','fill-bots','add-test','bot-skill','rm-bot','bot-lvl'].includes(kind)?realMe:me;return db.doc('acts/'+who).set({kind,args:args||{},gameId:st?st.gameId:null,day:st?st.day:null,at:Date.now()})}
+function srvAct(kind,args,direct){if(!serverNights())return direct();const who=['force','undo','pause','news','create','reset','join','add-bot','bot-skill','rm-bot'].includes(kind)?realMe:me;return db.doc('acts/'+who).set({kind,args:args||{},gameId:st?st.gameId:null,day:st?st.day:null,at:Date.now()})}
 const tabId=Math.random().toString(36).slice(2);
 
 
@@ -72,7 +70,7 @@ function labelS(s,i){const it=i>>2,q=i&3,r=Math.floor(it/s.cols),c=it%s.cols;ret
 const cornersOf=(s,u)=>s.corners.map((c,i)=>c.o===u?i:-1).filter(i=>i>=0);
 const soldiersOf=(s,u)=>s.corners.reduce((t,c)=>t+(c.o===u?c.s:0),0);
 /* Out-of-towners: a crew's first LOCALS kids on the street are local; past that, recruits cost triple (bus fare). */
-const ootOn=s=>!!s,recPrice=(s,u,k)=>recruitCost(s)*(ootOn(s)&&soldiersOf(s,u)+k>=LOCALS?OOT_MULT:1);
+const recPrice=(s,u,k)=>recruitCost(s)*(soldiersOf(s,u)+k>=LOCALS?OOT_MULT:1);
 const recTotal=(s,u,n)=>{let t=0;for(let k=0;k<n;k++)t+=recPrice(s,u,k);return t};
 const recAfford=(s,u,cash)=>{let n=0;while(n<500&&cash>=recPrice(s,u,n)){cash-=recPrice(s,u,n);n++}return n};
 function allyOf(s,u){const p=s&&s.players&&s.players[u];if(!p||!p.ally)return null;const q=s.players[p.ally];if(!q||q.alive===false||q.ally!==u||s.day>(p.allyUntil||0))return null;return p.ally}
@@ -106,11 +104,6 @@ function roundOdds(aD,aB,dD,dB,dTies){let w=0,l=0;for(let x=1;x<=aD;x++)for(let 
 function blockCount(s,u){return blockList(s,u).length}
 function duelOutcome(ev,x,y){const a=x+ev.aB,d=y+ev.dB;return a>d?'a':a<d||ev.tie!=='reroll'?'d':'tie'}
 function tieMsg(ev,t){return ev.tie==='reroll'?`Tied at ${t}. Nobody loses; roll again.`:ev.tie==='def'?`Tied at ${t}. The Full Intersection wins ties.`:`Tied at ${t}. Defender wins ties.`}
-function blockCountLegacy(s,u){const wins=[];for(let r=0;r<s.rows-1;r++)for(let c=0;c<s.cols-1;c++){let ok=true;
-  for(let dr=0;dr<2&&ok;dr++)for(let dc=0;dc<2&&ok;dc++){const it=(r+dr)*s.cols+(c+dc);for(let q=0;q<4;q++)if(s.corners[it*4+q].o!==u){ok=false;break}}
-  if(ok)wins.push([r,c])}
-  let best=0;const go=(i,ch)=>{if(i===wins.length){best=Math.max(best,ch.length);return}const w=wins[i];
-    if(ch.every(x=>Math.abs(x[0]-w[0])>=2||Math.abs(x[1]-w[1])>=2))go(i+1,[...ch,w]);go(i+1,ch)};go(0,[]);return best}
 const isCpu=p=>!!(p&&(p.bot||p.cpu));
 const humansAlive=s=>aliveUids(s).filter(u=>!isCpu(s.players[u]));
 const MISS_LIMIT=3;
@@ -154,28 +147,6 @@ function nextDeadline(prev){let t=(prev||Date.now())+86400000;while(t<=Date.now(
 function firstDeadline(min){const d=new Date();d.setHours(0,0,0,0);let t=d.getTime()+min*60000;while(t<Date.now()+3600000)t+=86400000;return t}
 
 /* ---------- rules engine ---------- */
-function attack(s,u,a,rng,L,E){
-  const p=s.players[u],nm=x=>s.players[x]?.name||'?',lab=i=>label(s,i);
-  const from=s.corners[a.from],to=s.corners[a.to];
-  if(!from||!to)return;
-  const say=(text,ev)=>{L.push(text);E.push(Object.assign({t:'atk',u,from:a.from,to:a.to,text,set:[[a.from,from.o,from.s],[a.to,to.o,to.s]]},ev||{}))};
-  if(from.o!==u){say(`${nm(u)} called off an attack from ${lab(a.from)} because they no longer hold it.`,{res:'skip'});return}
-  if(to.o===u){say(`${nm(u)} already holds ${lab(a.to)}, so that attack was skipped.`,{res:'skip'});return}
-  const cap=TIERS.whip[p.whip].cap,send=Math.min(Math.max(0,a.n|0),cap,from.s-1);
-  if(send<1){say(`${nm(u)} didn't have the recruits at ${lab(a.from)} to attack ${lab(a.to)}.`,{res:'skip'});return}
-  from.s-=send;
-  if(!to.o){to.o=u;to.s=send;say(`${nm(u)} rolled up on the empty corner ${lab(a.to)} and claimed it with ${send}.`,{res:'claim',send});return}
-  const d=to.o,dp=s.players[d];
-  const aDie=TIERS.weapon[p.weapon].d,dDie=TIERS.weapon[dp.weapon].d;
-  const aBk=bonusParts(s,u,a.from,false),dBk=bonusParts(s,d,a.to,true),aB=aBk.total,dB=dBk.total;
-  const def0=to.s,rolls=[];let att=send,def=to.s,n=0;const ra=Math.max(0,a.retreatAt|0);
-  while(att>0&&def>0&&att>ra&&n<1000){n++;const xr=roll(rng,aDie),yr=roll(rng,dDie);rolls.push([xr,yr]);if(xr+aB>yr+dB)def--;else if(xr+aB<yr+dB||dBk.inter>0)att--}
-  const vs=`${nm(u)} hit ${nm(d)} at ${lab(a.to)}: ${send} vs ${def0}, 1–${aDie}${fmtB(aB)} vs 1–${dDie}${fmtB(dB)}.`;
-  const ev={send,d,def0,aDie,dDie,aB,dB,aBk:{rep:aBk.rep,block:aBk.block,inter:0,salt:aBk.salt},dBk:{rep:dBk.rep,block:dBk.block,inter:dBk.inter,salt:dBk.salt},rolls};
-  if(def===0){to.o=u;to.s=att;say(`${vs} Took the corner with ${att} left.`,Object.assign(ev,{res:'took',left:att}))}
-  else{to.s=def;if(att>0){from.s+=att;say(`${vs} Retreated with ${att}; ${def} defenders held.`,Object.assign(ev,{res:'retreat',left:att}))}
-    else say(`${vs} Wiped out; ${def} defenders held.`,Object.assign(ev,{res:'wiped',left:0}))}
-}
 /* ---------- characters ---------- */
 const CHARS=[
   {id:'zuri',iris:'#3b2314',name:'Zuri',nick:'Zest',color:'#e4572e',skin:'#6b4226',hair:'#1c1310',bio:'Science-fair champ. Swears her recipe is chemically perfect.'},
@@ -204,7 +175,7 @@ const LOOKS={
   liam:{big:1.16,pose:'sling',top:'stripes',bottom:'shorts',pants:'#6f8a4a',shoes:'#f2f2f2',shoeTrim:'#3a86c8',mouth:'gum',lids:[3,8],brows:['M64 62 L95 75','M105 72 Q120 62 136 66']}};
 function charLayers(cid,color,uid){
   const c=CHAR_BY[cid],lk=LOOKS[cid];if(!c||!lk)return '';
-  const S=c.skin,SH=shadeHex(S,-.2),H=c.hair,HL=shadeHex(H,.4),col=color||c.color,colD=shadeHex(col,-.22),colL=shadeHex(col,.45);
+  const S=c.skin,SH=shadeHex(S,-.2),H=c.hair,col=color||c.color,colD=shadeHex(col,-.22),colL=shadeHex(col,.45);
   const W=`stroke="${INK}" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"`;
   const gloss=(d,w=3)=>`<path d="${d}" stroke="#fff" stroke-opacity=".32" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
   const limb=(d,fill,w)=>`<path d="${d}" stroke="${INK}" stroke-width="${w+6.8}" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" stroke="${fill}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -390,10 +361,10 @@ function botOrders(s,u){
   let prio=P.prio;if(myMax>TIERS.whip[p.whip].cap+1)prio=['whip',...prio.filter(c=>c!=='whip')];if(outgun&&(chase||late))prio=['weapon',...prio.filter(c=>c!=='weapon')];
   for(const cat of prio){const t=TIERS[cat][p[cat]+o.buy[cat]+1];if(t&&cash-upCost(s,t)>=reserve&&!(cat==='rep'&&s.day<4&&p.rep>=0)){cash-=upCost(s,t);o.buy[cat]++}}
   if(p.rep<0&&cash>=60){o.buy.rep=Math.max(o.buy.rep,1);cash-=upCost(s,TIERS.rep[p.rep+1])}
-  const saving=P.prio.some(cat=>TIERS[cat][p[cat]+o.buy[cat]+1]&&!(cat==='rep'&&s.day<4)),rc=recruitCost(s);
+  const saving=P.prio.some(cat=>TIERS[cat][p[cat]+o.buy[cat]+1]&&!(cat==='rep'&&s.day<4));
   o.buy.soldiers=recAfford(s,u,Math.floor(cash*(P.hoard?(late?1:P.save):saving&&!o.loan?(late?.6:P.save):1)));
   const byS=mine.slice().sort((a,b)=>s.corners[b].s-s.corners[a].s);
-  const useCap=TIERS.whip[p.whip+o.buy.whip].cap,useful=byS.find(i=>s.corners[i].s<useCap+4);
+  const useCap=TIERS.whip[p.whip+o.buy.whip].cap;
   // Recruits go where they can be used: top up corners to what one vehicle carries (plus the one who stays home),
   // favouring corners that anchor an intersection, instead of piling everything on one corner.
   const ready=useCap+1,under=mine.filter(i=>s.corners[i].s<ready).sort((a,b)=>(nbr(s,u,b)-nbr(s,u,a))||(s.corners[b].s-s.corners[a].s));
@@ -413,11 +384,11 @@ function botOrders(s,u){
   // targets
   const cap=TIERS.whip[p.whip+o.buy.whip].cap,myDie=TIERS.weapon[p.weapon+o.buy.weapon].d,myB=TIERS.rep[Math.min(TIERS.rep.length-1,p.rep+o.buy.rep)].b+3*blockCount(s,u)-(saltyLeft(s,u)?1:0);
   const smallAdj=small?(style==='turtle'?1.5:style==='hustler'?.7:1):1;
-  const full=ootOn(s)&&soldiersOf(s,u)>=LOCALS-8,fullAdj=full?(style==='turtle'?1.8:1.3):1;
+  const full=soldiersOf(s,u)>=LOCALS-8,fullAdj=full?(style==='turtle'?1.8:1.3):1;
   const aggr=(P.hoard?(late?1.4:P.aggr):P.aggr*(late?1.3:1))*smallAdj*fullAdj*(style==='turtle'&&late?1.35:1)*(lvl==='easy'?.7:lvl==='hard'?1.15:1);
   const maxAtk=Math.min(atkLimit(s),Math.max(1,P.maxAtk+(late?(P.hoard?3:1):0)+(small&&style==='turtle'?1:0)+(full?1:0)-(small&&style==='hustler'?1:0)-(lvl==='easy'?1:0))),G=p.grudges||{};
   const cands=[];
-  for(let i=0;i<s.corners.length;i++){const c=s.corners[i];if(c.o===u||truckAt(s,i))continue;if(myAlly&&c.o===myAlly&&!stab)continue;
+  for(let i=0;i<s.corners.length;i++){const c=s.corners[i];if(c.o===u)continue;if(myAlly&&c.o===myAlly&&!stab)continue;
     const near=nbr(s,u,i),value=1+near*1.2+(near===3?3:0)+(chase&&c.o===focus?(lvl==='easy'?1.6:2.4):0)+(late?.6:0)+(stab&&c.o===myAlly?1.5:0)+(c.o?Math.min(4,(G[c.o]||0)*(P.grudge||.15)):0)+rng()*(lvl==='easy'?1.5:.5);
     if(!c.o){cands.push({i,empty:true,score:value*P.claim,need:1});continue}
     const dp=s.players[c.o],dDie=TIERS.weapon[dp.weapon].d,dB=bonusParts(s,c.o,i,true),pr=roundOdds(myDie,myB,dDie,dB.total,dB.inter>0);
@@ -454,7 +425,7 @@ function resolveAttacks(s,ords,order,rng,L,E){
       const skip=tx=>{L.push(tx);E.push({t:'atk',u,from:a.from,to:a.to,text:tx,res:'skip',set:[]})};
       if(from.o!==u){skip(`${nm(u)} called off an attack from ${lab(a.from)} because they no longer hold it.`);continue}
       if(to.o===u){skip(`${nm(u)} already holds ${lab(a.to)}, so that attack was skipped.`);continue}
-      if(truckAt(s,a.to)||trickTruck(s,a.to)){skip(`${nm(u)} called off the attack on ${lab(a.to)}: an Ice Cream Truck is parked there today.`);continue}
+      if(trickTruck(s,a.to)){skip(`${nm(u)} called off the attack on ${lab(a.to)}: an Ice Cream Truck is parked there today.`);continue}
       const n=Math.min(Math.max(0,a.n|0),cap,from.s-1);
       if(n<1){skip(`${nm(u)} didn't have the recruits at ${lab(a.from)} to attack ${lab(a.to)}.`);continue}
       from.s-=n;departed[a.from]=1;sent[u]=(sent[u]||0)+n;
@@ -545,7 +516,7 @@ function resolveDay(s0,ords){
         const tx=d.aim==='crew'?`${nm(u)} swapped ${nm(t.v)}’s sugar for salt. Word’s out: −1 on their fight rolls for 3 turns.`:t.k==='stink'?`${nm(u)} set off a Stink Bomb at ${interName(s,t.it)}. No sales there today.`:t.k==='truck'?`${nm(u)} parked an Ice Cream Truck at ${interName(s,t.it)}. No attacks there today.`:`${nm(u)} threw a Block Party at ${interName(s,t.it)}. Their corners there sell triple today.`;
         L.push(tx);E.push({t:'trick',k:t.k,u,it:t.it??null,v:t.v||null,text:tx})}
       for(const cat of ['weapon','sugar','whip','rep'])for(let k=0;k<(b[cat]|0);k++){const t=TIERS[cat][p[cat]+1];if(!t||p.cash<upCost(s,t))break;p.cash-=upCost(s,t);p[cat]++;const tx=cat==='rep'&&p.rep<=0?`${nm(u)} cleaned up their name a little (${t.n}).`:`${nm(u)} upgraded to ${t.n}.`;L.push(tx);E.push({t:'up',u,text:tx})}
-      const rc=recruitCost(s),n=Math.min(Math.max(0,b.soldiers|0),recAfford(s,u,p.cash));
+      const n=Math.min(Math.max(0,b.soldiers|0),recAfford(s,u,p.cash));
       if(n>0&&cornersOf(s,u).length){let left=n;const got={};
         if(o.recruits&&typeof o.recruits==='object')for(const [k,v] of Object.entries(o.recruits)){const i=+k;if(s.corners[i]?.o!==u)continue;const c=Math.min(left,Math.max(0,v|0));if(c>0){got[i]=(got[i]||0)+c;left-=c}}
         if(left>0){let to=o.recruitsTo;if(to==null||s.corners[to]?.o!==u)to=cornersOf(s,u).sort((x,y)=>s.corners[y].s-s.corners[x].s)[0];got[to]=(got[to]||0)+left}
@@ -663,11 +634,10 @@ function render(){
   {const tp=document.querySelector('.top');if(tp)document.documentElement.style.setProperty('--hdr',tp.offsetHeight+'px')}
   const app=document.getElementById('app');
   if(!loaded){return}
-  if(!db){app.innerHTML=`<div class="panel"><h2>Open this in Claude to play</h2><p class="muted">The game keeps its board in shared storage, which only works when the page is opened from Claude.</p></div>`;return}
+  if(!db){app.innerHTML=`<div class="panel"><h2>Can't reach the game</h2><p class="muted">Check your connection and reload the page.</p></div>`;return}
   let html=(navOpen?'<div class="navscrim" data-act="nav-close"></div>':'')+(notice?`<div class="banner" role="status">${esc(notice)}</div>`:'');
   if(!canWrite)html+=`<div class="banner">You can watch, but you can't send orders yet. Ask the host to share this page with you as an <strong>Editor</strong>.</div>`;
   if(!st||st.status==='lobby'){app.innerHTML=html+(tab==='rules'?`<div class="row"><button class="btn" data-act="tab" data-tab="board">← Back to the lobby</button></div>`+rulesView():lobbyView());return}
-  const recapOn=tab!=='rules'&&tab!=='log'&&tab!=='crews'&&st&&(replay||(st.status==='active'&&nightPending()));
 
   if(tab==='orders')tab='board';
   if(tab!=='board'){const dot=morningPending()||(iPlay()&&(!hasOrder(me)||dirty));html+=`<nav class="pagepills" aria-label="Pages"><button class="pp-back" data-act="tab" data-tab="board">← Board${dot?' •':''}</button>${[['crews','Crews'],['log','Log'],['rules','Rules']].map(([k,v])=>`<button data-act="tab" data-tab="${k}" aria-current="${tab===k}">${v}</button>`).join('')}</nav>`}
@@ -683,7 +653,7 @@ function render(){
 /* ---------- ad break placeholders (real ads arrive with the Android app) ---------- */
 const AD_SKIP=5,AD_REWARD=5;
 let adState=null,adTick=null;
-const adsOn=()=>{try{return localStorage.getItem('sc-ads')!=='0'}catch(e){return true}};
+const adsOn=()=>{if(/[?&]ads=1/.test(location.search))return true;const app=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());try{const v=localStorage.getItem('sc-ads');return app?v!=='0':v==='1'}catch(e){return app}};
 const adKey=k=>'sc-ad-'+(st&&st.gameId)+'-'+realMe+'-'+k;
 const adSeen=k=>{try{return localStorage.getItem(adKey(k))==='1'}catch(e){return !!(adState&&adState.mem&&adState.mem[k])}};
 const markAd=k=>{try{localStorage.setItem(adKey(k),'1')}catch(e){}};
@@ -733,7 +703,6 @@ function renderHeader(){
   if(p)bits+=`${me!==realMe?`<span class="chip">${avatar(charOf(me),p.color,18)}${esc(p.name)}</span>`:st.status==='setup'?`<span class="chip mechip" style="border-color:${esc(p.color)}" title="You're ${esc(p.name)}">${avatar(charOf(me),p.color,18)}</span>`:''}<span class="chip cash">${salesPending()?'$ ?':salesShowing()?`<span data-countup data-from="${p.cash-(lastSales()?.amt||0)}" data-to="${p.cash}">$${p.cash-(lastSales()?.amt||0)}</span>`:'$'+p.cash}</span>${allyOf(st,me)?(()=>{const v=allyOf(st,me),act=activeAlly(st,me)===v,left=p.allyUntil-st.day+1;return `<button class="chip allychip" data-act="tab" data-tab="crews" title="Allied with ${esc(st.players[v].name)}" aria-label="Allied with ${esc(st.players[v].name)}, ${act?left+' turns left':'starts next turn'}">${ALLY_SVG}${avatar(charOf(v),crewColor(v),18)}<b>${act?left:'·'}</b></button>`})():''}${p.loan?(()=>{const m=bankCfg(st).meter,sg=dadStage(p.loan,m);return `<button class="chip dadchip s${sg}" data-act="dad-open" title="Dad Meter ${p.loan.bars}/${m} · you owe $${p.loan.owe}" aria-label="Dad Meter ${p.loan.bars} of ${m}, you owe $${p.loan.owe}">${dadFace(sg,20)}</button>`})():''}`;
   {const ms=document.getElementById('menuslot');if(ms)ms.innerHTML=TUT?`<button class="menubtn tutexit" data-tut="skip" aria-label="Exit the tutorial">✕ Exit</button>`:`<button class="menubtn" data-act="nav-t" aria-expanded="${navOpen}" aria-controls="tabs">${navOpen?'Close ✕':'Menu ☰'}</button>`}
   s.innerHTML=bits;{const tp=document.querySelector('.top');if(tp)document.documentElement.style.setProperty('--toph',tp.offsetHeight+'px');document.documentElement.classList.toggle('navopen',!!navOpen)}t.hidden=!navOpen;{const tp=document.querySelector(".top");if(tp){tp.classList.toggle("hasdad",!!(p&&p.loan));tp.classList.toggle("hasally",!!(p&&allyOf(st,me)))}}
-  const tabsHtml=null;
   const tabs=[['crews','Crews'],['log','Log'],['rules','Rules']];const tipsBtn=`<div class="menurow"><span class="menubig"><button class="btn primary navb" data-act="tips-reset">💡 Show tips again</button>${TUT?'':'<button class="btn primary navb" data-act="tut-go">🎓 Tutorial</button>'}</span><button class="soundbtn ${sndOn?'on':''}" data-act="sound-t" aria-pressed="${sndOn}">${sndOn?'🔊 Sound on':'🔇 Sound off'}</button></div>`;
   t.innerHTML=info+(navOpen?meDrawer()+adminDrawer():'')+(navOpen?tipsBtn:'')+`<div class="tabrow">`+tabs.map(([k,v])=>`<button data-act="tab" data-tab="${k}" aria-current="${tab===k}">${v}${k==='board'&&(morningPending()||(iPlay()&&(!hasOrder(me)||dirty)))?' •':''}</button>`).join('')+`</div>`;
 }
@@ -830,9 +799,7 @@ function boardSVG(){
          `<rect class="zebra" x="${x-rw/2-6}" y="${y+o}" width="6" height="3"/><rect class="zebra" x="${x+rw/2}" y="${y+o}" width="6" height="3"/>`}}
   // houses + trees inside blocks
   for(let r=-1;r<rows;r++)for(let c=-1;c<cols;c++){const cx=(c<0?X(0)-cell/2:X(c)+cell/2),cy=(r<0?Y(0)-cell/2:Y(r)+cellY/2);
-    const edgeX=c<0||c>=cols-1,edgeY=r<0||r>=rows-1;
     if(c>=cols-1&&c>=0)continue;if(r>=rows-1&&r>=0)continue;
-    const ox=c<0?X(0)-pad/2-6:c===cols-1?null:cx,oy=r<0?Y(0)-pad/2-2:cy;
     if(c<0&&r<0){g+=tree(X(0)-pad/2,Y(0)-pad/2+4,8);continue}
     if(r<0){g+=house(cx,Y(0)-34,R()<.5);continue}
     if(c<0){g+=house(X(0)-36,cy,R()<.5);continue}
@@ -948,7 +915,7 @@ function boardSVG(){
   let vb=`0 0 ${W} ${H}`,zoomAnim='';
   const staged=!replay&&iPlay()&&(st.status==='setup'||st.status==='active');
   if(staged){const bx=document.querySelector('.stage .rp-board'),asp=bx&&bx.clientHeight>40?Math.min(2.2,Math.max(.35,(bx.clientWidth-8)/(bx.clientHeight-8))):1;
-    if(!pv||pv.key!==st.gameId+me){const mine=cornersOf(st,me).sort((a,b)=>st.corners[b].s-st.corners[a].s);const c=mine.length?pos(mine[0]):[W/2,H/2];pv={key:st.gameId+me,cx:W/2,cy:H/2,vh:1e6}}
+    if(!pv||pv.key!==st.gameId+me){pv={key:st.gameId+me,cx:W/2,cy:H/2,vh:1e6}}
     let vh=Math.max(170,Math.min(pv.vh,maxView(W,H,asp))),vw=vh*asp;
     const fit=(c,size,max)=>size>=max?(max-size)/2:Math.max(0,Math.min(max-size,c-size/2));
     vb=`${fit(pv.cx,vw,W).toFixed(1)} ${fit(pv.cy,vh,H).toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`;boardDims={W,H}}
@@ -1091,7 +1058,6 @@ function mkStamp(){const e=evToday(st);if(!e||!planningNow())return'';{const mp=
 function boardView(){
   let h='';
   if(st.status==='over'){notice='';if(!replay&&nightPending())startReplay(nightEntry(),true);if(replay)return replayScreen();return wrapView()}
-  const bar=st.status==='active'&&iPlay()&&morningPending()?`<div class="panel">${phaseBar()}</div>`:'';
   if(!replay&&st.status==='active'&&nightPending())startReplay(nightEntry(),true);
   if(replay)return h+replayScreen();
   if(iPlay()&&(st.status==='setup'||st.status==='active')){
@@ -1111,11 +1077,6 @@ function boardView(){
   if(movePop&&isPlanning())h+=movePopView();
   return h;
 }
-function selLine(){const co=st.corners[sel],own=co.o?st.players[co.o]:null;
-  return `${own?avatar(charOf(co.o),own.color,24):'<span class="dot" style="background:#fff;border:1.5px dashed #8c968b"></span>'}<span><strong>${esc(labelC(st,sel))}</strong> · ${own?`${esc(own.name)}${co.o===me?' (you)':''} · ${co.s} recruit${co.s===1?'':'s'}${interFull(st,sel)?' · +1 defense':''}`:'Empty corner'}</span>${allyCta(co.o)}<button class="linkbtn" data-act="sel-clear" aria-label="Close corner info">✕</button>`}
-function allyCta(o){if(!o||!me||o===me||!st||st.status!=='active'||!iPlay())return'';if(allyOf(st,me)===o)return `<span class="allytag">${ALLY_SVG}Ally</span>`;
-  if(offerFrom(st,me,o)&&canAlly(st,me,o))return `<button class="allybtn" data-act="ally-accept" data-u="${esc(o)}">${ALLY_SVG}Accept</button>`;
-  if(!canAlly(st,me,o))return'';if(offerFrom(st,o,me))return `<span class="allytag muted">Offer sent</span>`;return `<button class="allybtn" data-act="ally-propose" data-u="${esc(o)}">${ALLY_SVG}Ally?</button>`}
 function selView(){
   if(sel==null)return `<p class="muted">Tap a corner to see who holds it. Numbers are recruits on that corner.</p>`;
   const co=st.corners[sel],own=co.o?st.players[co.o]:null;
@@ -1130,17 +1091,10 @@ function selView(){
   return h;
 }
 function lobbyView(){
-  const how=`<div class="row" style="justify-content:center"><button class="linkbtn" data-act="tab" data-tab="rules">How to play</button></div>`;const howOld=`<div class="panel how"><h2>How a day works</h2><ol>
-    <li>Each morning: roll for sales, shop, plan attacks, plan one move, then send. All on the board, on your own phone.</li>
-    <li>The day resolves at the daily deadline, or as soon as every crew has orders in.</li>
-    <li>Purchases happen first. Then every crew's attackers roll out at once and fight; crowded corners turn into Brawls. Then moves. Each crew then rolls for sales: the roll times the corners it holds.</li>
-    <li>Come back the next day to read what happened and plan again.</li></ol></div>`;
   if(!st){
-    const lm=lobbyMode,gm=lm!=='campaign',tsel=Math.min(lm==='lcs'?1440:720,+(formVals['f-turn']||5)),lmax=lm==='campaign'?CAMP_MAX:LEN_MAX,len=Math.min(lmax,Math.max(LEN_MIN,+(formVals['f-len']||20)));
+    const lm=lobbyMode,tsel=Math.min(lm==='lcs'?1440:720,+(formVals['f-turn']||5));
     const mb=(m,t)=>`<button role="tab" data-act="lmode" data-m="${m}" aria-pressed="${lm===m}" aria-selected="${lm===m}">${t}</button>`;
-    const lenSeg=`<div class="field lenfield"><label>Length</label><div class="seg lens" role="group" aria-label="Game length">${['std','long','xl'].map(l=>`<button data-act="llen" data-l="${l}" aria-pressed="${lobbyLen===l}">${LEN_NAME[l]}</button>`).join('')}</div><span class="small muted lenhint">First to <b>${LEN_PTS[lobbyLen][1]}</b> points (${LEN_PTS[lobbyLen][0]} with 3 crews)</span></div>`;
-    const slider=`<div class="field lenfield"><label for="f-len">${lm==='campaign'?'Days':'Turns'} <span class="small muted">${LEN_MIN}–${lmax}</span> <output id="f-len-out" class="lenout">${len}</output></label><input id="f-len" type="range" min="${LEN_MIN}" max="${lmax}" step="5" value="${len}" aria-valuetext="${len} ${lm==='campaign'?'days':'turns'}"></div>`;
-    const tgt=targetFor(lobbyLen,lobbyCrews),sd=lobbySudden?`Sudden Death from turn ${lobbySudden}`:'No Sudden Death';
+    const tgt=targetFor(lobbyLen,lobbyCrews);
     const sumRows=[['Crews',lobbyCrews],['Game',lm==='lcs'?'Last Crew Standing':LEN_NAME[lobbyLen]],['Turn time',fmtTurn(tsel)],['Rules',lobbyBasic?'Basic':'Full'],['Market Days',lobbyNews?'On':'Off'],...(window.LL?[['Who can join',lobbyPub?'Anyone':'Invite only']]:[])];
     const segB=(act,attr,v,on,t)=>`<button data-act="${act}" data-${attr}="${v}" aria-pressed="${on}">${t}</button>`;
     const setRow=(lbl,ctl,note)=>`<div class="setrow"><span class="setlbl">${lbl}</span><div class="setctl">${ctl}${note?`<span class="small muted setnote">${note}</span>`:''}</div></div>`;
@@ -1160,7 +1114,7 @@ function lobbyView(){
         <button class="linkbtn advtog" data-act="ladv" aria-expanded="${lobbyAdv}">${lobbyAdv?'Done':'Advanced Settings'} <span aria-hidden="true">${lobbyAdv?'▴':'▾'}</span></button>
       </div>
       <div class="row createrow"><button class="btn primary" data-act="create" ${me&&canWrite&&!lobbyWait?'':'disabled'}>${lobbyWait?'Opening the lobby…':`Open the ${lm==='campaign'?'campaign':'game'} lobby`}</button></div>
-      ${me?'':'<p class="small muted">Sign in to Claude to host or join.</p>'}</div>`;
+      ${me?'':'<p class="small muted">Connecting…</p>'}</div>`;
   }
   const ids=seatOrder(st),joined=!!st.players[realMe],host=st.hostId===realMe,seats=Math.max(ids.length,st.seats||6),open=Math.max(0,seats-ids.length);
   const cmap=charMapFor(st.players),lvlOf=u=>st.players[u].level||st.botLevel||'normal';
@@ -1223,27 +1177,19 @@ function endgameSheet(){const p=myP();if(!p||st.status!=='active'||morningPendin
 function awayPanel(){const p=myP();if(!p||p.alive===false||!p.cpu||(st.status!=='active'&&st.status!=='setup'))return'';
   return p.cpu==='idle'?`<div class="panel away">${avatar(charOf(me),p.color,40)}<div><strong>The computer ran your crew while you were away.</strong><p class="small muted">You missed ${MISS_LIMIT} turns in a row. Jump back in whenever you're ready.</p></div><button class="btn primary" data-act="reclaim">Take back control</button></div>`
     :`<div class="panel away">${avatar(charOf(me),p.color,40)}<div><strong>You conceded.</strong><p class="small muted">The computer runs ${esc(p.name)} now. You can keep watching.</p></div></div>`}
-/* test controls: only for testers (a testers/<player id> record, or an old beta access code, kept as a SHA-256 hash, never in plain text) */
-const TESTER_HASH='03f1962ddca67e75bdfbda76a7dfb94219a01fcfa685ae805972b53daa9afdf6';let testerOk=false;
-(async()=>{try{const t=window.LL&&LL.tester?await LL.tester():{flag:false,k:localStorage.getItem('ll-access')};if(t.flag){testerOk=true;if(st)render();return}const k=t.k;if(k&&crypto&&crypto.subtle){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));testerOk=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')===TESTER_HASH;if(testerOk&&st)render()}}catch(e){}})();
+/* test controls: only for testers (a testers/<player id> record, added by hand in the Firebase console) */
+let testerOk=false;
+if(window.LL&&LL.tester)LL.tester().then(ok=>{testerOk=ok;if(ok&&st)render()});
 const isTester=()=>!window.LL||testerOk;
 function adminDrawer(){
   if(!st||!isTester()||st.hostId!==realMe||(st.status!=='setup'&&st.status!=='active'))return'';
-  const crews=myCrews(),dn=st.status==='setup'?'setup':DW()+' '+st.day,nx=st.status==='setup'?DW()+' 1':DW()+' '+(st.day+1);
+  const crews=myCrews(),dn=st.status==='setup'?'setup':DW()+' '+st.day;
   return `<div class="drawer-admin"><span class="eyebrow">Test controls · host only</span>${crews.length>1?`<div class="field"><label for="actas">Playing as</label><select id="actas">${crews.map(u=>`<option value="${esc(u)}" ${u===me?'selected':''}>${esc(st.players[u].name)}${hasOrder(u)?' · orders in':''}</option>`).join('')}</select></div>`:''}
     <div class="row"><button class="btn primary" data-act="resolve-now" ${canWrite?'':'disabled'}>End ${dn}</button><button class="btn" data-act="news-t" ${canWrite?'':'disabled'}>Market Days: ${st.news!==false?'On':'Off'}</button><button class="btn" data-act="ads-t">Ad breaks: ${adsOn()?'On':'Off'}</button><button class="btn" data-act="undo" ${hasPrev&&canWrite?'':'disabled'}>Undo day</button><button class="btn" data-act="reset">Wipe</button></div>${resetConfirm()}</div>`}
-function adminView(){
-  if(!st||st.hostId!==realMe||(st.status!=='setup'&&st.status!=='active'))return'';
-  const crews=myCrews(),dn=st.status==='setup'?'setup':DW()+' '+st.day,nx=st.status==='setup'?DW()+' 1':DW()+' '+(st.day+1);
-  if(!adminOpen)return `<div class="adminbar"><button class="linkbtn" data-act="admin-t" aria-expanded="false">Test controls ▸</button>${crews.length>1?`<span class="small muted">Playing as ${esc(st.players[me]?.name||'')}</span>`:''}</div>`;
-  let h=`<div class="panel admin adminbar"><button class="linkbtn" data-act="admin-t" aria-expanded="true" style="align-self:flex-start;padding:0">Test controls ▾</button>`;
-  if(crews.length>1)h+=`<div class="field"><label for="actas">Playing as</label><select id="actas">${crews.map(u=>`<option value="${esc(u)}" ${u===me?'selected':''}>${esc(st.players[u].name)}${hasOrder(u)?' · orders in':''}</option>`).join('')}</select></div>`;
-  h+=`<div class="row"><button class="btn primary" data-act="resolve-now" ${canWrite?'':'disabled'}>End ${dn}, start ${nx}</button><button class="btn" data-act="undo" ${hasPrev&&canWrite?'':'disabled'}>Undo last day</button><button class="btn" data-act="reset">Wipe campaign</button></div>${resetConfirm()}</div>`;
-  return h}
 let pvBefore=null;
 function zoomOutForPick(){if(!pv||pvBefore)return;const {W,H}=boardDims;pvBefore={cx:pv.cx,cy:pv.cy,vh:pv.vh};pv.vh=1e6;pv.cx=W/2;pv.cy=H/2}
 function restoreZoom(){if(pvBefore&&pv)Object.assign(pv,pvBefore);pvBefore=null}
-let placeMode='add',adminOpen=false,pv=null,boardDims={W:462,H:462};
+let placeMode='add',pv=null,boardDims={W:462,H:462};
 const placedCount=()=>Object.values(draft.place).reduce((a,b)=>a+(b|0),0);
 let pick={from:null,to:null},atkPop=null;
 const isPlanning=()=>{const ok=!!st&&st.status==='active'&&iPlay()&&!morningPending()&&!replay;if(ok){ensureDraft();syncPhase()}return ok};
@@ -1253,13 +1199,12 @@ function maxSend(from,skip){const used=draft.attacks.reduce((t,a,k)=>t+(k!==skip
 function takeOdds(n,d,p,retreat){if(d<=0)return 1;const r=Math.max(0,retreat|0),memo=new Map();const f=(a,b)=>{if(b<=0)return 1;if(a<=r||a<=0)return 0;const k=a*1000+b;if(memo.has(k))return memo.get(k);const v=p*f(a,b-1)+(1-p)*f(a-1,b);memo.set(k,v);return v};return f(n,d)}
 function popOdds(from,to){const t=st.corners[to];if(!t||!t.o||t.o===me)return null;const me_p=myP(),dp=st.players[t.o],myW=TIERS.weapon[me_p.weapon+draft.buy.weapon],aBk=bonusParts(st,me,from,false,me_p.rep+draft.buy.rep),dBk=bonusParts(st,t.o,to,true);return {p:roundOdds(myW.d,aBk.total,TIERS.weapon[dp.weapon].d,dBk.total,dBk.inter>0),d:t.s}}
 function suggestN(from,to,mx){const o=popOdds(from,to);if(!o)return Math.min(mx,3);for(let n=1;n<=mx;n++)if(takeOdds(n,o.d,o.p,0)>=.8)return n;return mx}
-function openPop(from,to){if(truckAt(st,to)){notice='An Ice Cream Truck is parked there today. No attacks on that intersection.';pick={from:null,to:null};return}
-  if(draft.attacks.findIndex(a=>+a.from===+from&&+a.to===+to)<0&&isFight(st,me,{to})&&fightsPlanned()>=atkToday()){const w=TIERS.whip[myP().whip+draft.buy.whip];notice=`Your ${w.n} only fits ${atkToday()} attacks a turn. Claiming an empty corner counts too. Upgrade your Rideshare for more.`;pick={from:null,to:null};return}
+function openPop(from,to){if(draft.attacks.findIndex(a=>+a.from===+from&&+a.to===+to)<0&&isFight(st,me,{to})&&fightsPlanned()>=atkToday()){const w=TIERS.whip[myP().whip+draft.buy.whip];notice=`Your ${w.n} only fits ${atkToday()} attacks a turn. Claiming an empty corner counts too. Upgrade your Rideshare for more.`;pick={from:null,to:null};return}
   if(draft.attacks.findIndex(a=>+a.from===+from&&+a.to===+to)<0&&draft.attacks.length>=atkLimit(st)){notice=`Crossing guard: only ${atkLimit(st)} attacks today.`;pick={from:null,to:null};return}notice='';const k=draft.attacks.findIndex(a=>+a.from===+from&&+a.to===+to),mx=maxSend(from,k);
   atkPop={from,to,k,n:k>=0?Math.min(draft.attacks[k].n,mx)||mx:Math.max(1,suggestN(from,to,mx)),retreatAt:k>=0?draft.attacks[k].retreatAt||0:0,adv:k>=0&&(draft.attacks[k].retreatAt|0)>0};pick={from:null,to:null}}
 function popView(){
   const a=atkPop,t=st.corners[a.to],me_p=myP(),mx=maxSend(a.from,a.k),dp=t.o?st.players[t.o]:null;
-  const myW=TIERS.weapon[me_p.weapon+draft.buy.weapon],myB=TIERS.rep[me_p.rep+draft.buy.rep].b+3*blockCount(st,me);
+  const myW=TIERS.weapon[me_p.weapon+draft.buy.weapon];
   const side=(title,name,line2,color,extra)=>`<div class="side" style="border-color:${esc(color)}"><span class="eyebrow">${title}</span><strong>${name}</strong><span class="muted">${line2}</span>${extra?`<div class="chips" style="margin-top:6px">${extra}</div>`:''}</div>`;
   const aBk=bonusParts(st,me,a.from,false,me_p.rep+draft.buy.rep),dBk=dp?bonusParts(st,t.o,a.to,true):null,odds=dp?roundOdds(myW.d,aBk.total,TIERS.weapon[dp.weapon].d,dBk.total,dBk.inter>0):1;
   const hitsAlly=!!(t.o&&t.o===allyOf(st,me)),allyAct=hitsAlly&&activeAlly(st,me)===t.o;
@@ -1315,7 +1260,7 @@ function shopPanel(){
   if(bank)h+=bankPanel();
   else if(trk)h+=tricksPanel();
   else if(!rec)h+=`<div class="tiles">${shopRow('weapon','Weapon')}${shopRow('sugar','Sugar')}${shopRow('whip','Rideshare')}${shopRow('rep','Street Cred')}</div>`;
-  else h+=`<div class="recruit-box"><div class="row" style="justify-content:space-between"><span><strong>${b.soldiers}</strong> recruit${b.soldiers===1?'':'s'} · <span class="mono">$${recTotal(st,me,b.soldiers)}</span>${!ootOn(st)?'':(()=>{const on=soldiersOf(st,me)+b.soldiers,lk=Math.max(0,LOCALS-on),rc=recruitCost(st);return `<br><span class="small ${lk?'muted':'oot'}">${on} kids on the street · ${lk?`${lk} more local${lk===1?'':'s'} at $${rc}, then Out-of-Towners at $${rc*OOT_MULT}`:`now hiring Out-of-Towners: $${rc*OOT_MULT} each`}</span>`})()}</span>
+  else h+=`<div class="recruit-box"><div class="row" style="justify-content:space-between"><span><strong>${b.soldiers}</strong> recruit${b.soldiers===1?'':'s'} · <span class="mono">$${recTotal(st,me,b.soldiers)}</span>${(()=>{const on=soldiersOf(st,me)+b.soldiers,lk=Math.max(0,LOCALS-on),rc=recruitCost(st);return `<br><span class="small ${lk?'muted':'oot'}">${on} kids on the street · ${lk?`${lk} more local${lk===1?'':'s'} at $${rc}, then Out-of-Towners at $${rc*OOT_MULT}`:`now hiring Out-of-Towners: $${rc*OOT_MULT} each`}</span>`})()}</span>
       <div class="stepper"><button data-act="sold" data-d="-1" ${b.soldiers?'':'disabled'} aria-label="One fewer">−</button><button data-act="sold" data-d="1" ${left>=recPrice(st,me,b.soldiers)?'':'disabled'} aria-label="One more">+</button><button data-act="sold" data-d="5" ${left>=recTotal(st,me,b.soldiers+5)-recTotal(st,me,b.soldiers)?'':'disabled'}>+5</button><button data-act="rec-max" ${left>=recPrice(st,me,b.soldiers)?'':'disabled'}>Max</button></div></div>
     <div class="row rec-quick"><button class="btn" data-act="rec-spread" ${b.soldiers?'':'disabled'}>Spread to my weakest corners</button></div>
     <div class="seg" role="group" aria-label="What a tap on your corner does"><button data-act="rmode" data-m="add" aria-pressed="${recMode==='add'}">Tap to add</button><button data-act="rmode" data-m="remove" aria-pressed="${recMode==='remove'}">Tap to remove</button></div>
@@ -1323,7 +1268,7 @@ function shopPanel(){
   const tot=`<div class="totals"><span>$${cashIn()} − $${spend()}${draft.loan&&canBorrow(st,me)?' <span class="small muted">(incl. loan)</span>':''}</span><span class="${left<0?'bad':'ok'}">$${left} left</span></div>`;
   return h+`<div class="sheet-foot">${tot}${phaseNav(null,'attack','Next: Attack')}</div></div>`}
 function dadLayers(stage,uid){
-  const mad=stage>=3,S=mad?'#ef9277':'#f2c8a2',SH=shadeHex(S,-.18),H='#4a3322',HG=H,shirt='#3d6fb6',shirtD=shadeHex(shirt,-.22),shirtL=shadeHex(shirt,.4);
+  const mad=stage>=3,S=mad?'#ef9277':'#f2c8a2',SH=shadeHex(S,-.18),H='#4a3322',shirt='#3d6fb6',shirtD=shadeHex(shirt,-.22),shirtL=shadeHex(shirt,.4);
   const W=`stroke="${INK}" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"`;
   const gloss=(d,w=3)=>`<path d="${d}" stroke="#fff" stroke-opacity=".38" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
   const torsoD='M58 150 C58 132 78 124 100 124 C122 124 142 132 142 150 L146 210 L54 210Z';
@@ -1393,7 +1338,6 @@ function movePopView(){
   return h}
 function reviewPanel(){
   const p=myP(),b=draft.buy,left=cashLeft(),sent=hasOrder(me),ok=sent&&!dirty;
-  const nu=['weapon','sugar','whip','rep'].reduce((t,c)=>t+(b[c]|0),0),shop=[nu?`${nu} upgrade${nu>1?'s':''}`:'',b.soldiers?`${b.soldiers} recruit${b.soldiers>1?'s':''}`:'',draft.loan&&canBorrow(st,me)?'$'+LOAN_AMT+' loan':'',draft.repay?'repay $'+draft.repay:''].filter(Boolean).join(', ')||'Nothing';
   const CN={weapon:'Weapon',sugar:'Sugar',whip:'Rideshare',rep:'Street Cred'},items=[];
   ['weapon','sugar','whip','rep'].forEach(c=>{if(b[c])items.push(ochip(`${CN[c]}: ${esc(TIERS[c][p[c]+b[c]].n)}`,`data-act="go-shop" data-t="upgrades"`,`data-act="del-up" data-cat="${c}"`,CN[c]+' upgrade'))});
   if(b.soldiers)items.push(ochip(`<b>${b.soldiers}</b> recruit${b.soldiers>1?'s':''}`,'data-act="go-shop" data-t="recruits"','data-act="rec-clear"','recruits'));
@@ -1478,31 +1422,6 @@ function evHead(ev){const k=catOf(ev),c=CATS[k],p=(ev.u&&st.players[ev.u])||{},c
   return `<div class="evhead">${avatar(charOf(ev.u),p.color,42,anim,anim?el:0)}<div class="evmeta"><span class="evtag ${c.cls} ${anim}" ${anim?`style="animation-delay:-${el}ms"`:''}>${ICONS[k]}${c.t}</span><span class="evwho">${esc(p.name||'?')}${ch?` · “${ch.nick}”`:''}</span></div></div>`}
 function catSummary(){const cnt={};replay.events.forEach((e,i)=>{if(!rpShown(i))return;const k=catOf(e);cnt[k]=(cnt[k]||0)+1});
   return `<div class="catsum">${['news','trick','brawl','atk','claim','rec','mv','up','ally','betray','loan','door','dad','quiet','cpu','skip','out'].filter(k=>cnt[k]).map(k=>`<span class="evtag ${CATS[k].cls}">${ICONS[k]}${cnt[k]} ${cnt[k]>1?CATS[k].pl:CATS[k].t}</span>`).join('')}</div>`}
-function fighterBox(title,u,raw,bonus,bk,sides,count,state){
-  return `<div class="fside ${state}" style="--crew:${esc(crewColor(u))}"><span class="eyebrow">${title}</span><div class="fwho">${avatar(charOf(u),crewColor(u),26)}<strong class="fname">${esc(st.players[u]?.name||'?')}</strong></div>
-  <div class="frow"><div class="die sm"><span class="face">${raw==null?'?':raw}</span><span class="sides">1–${sides}</span></div>${bonus?`<span class="op">${fmtB(bonus)}</span>`:''}<span class="op">=</span><span class="tot">${raw==null?'?':raw+bonus}</span></div>
-  <div class="chips">${bonusChips(bk,bonus)}</div><span class="counts">${count} left${state==='lose'?' <span class="lost">−1</span>':''}</span></div>`}
-function dieBox(v,bonus,sides,color){return `<div class="die sm" style="border-color:${esc(color)}"><span class="face">${v==null?'?':v+bonus}</span><span class="sides">1–${sides}${fmtB(bonus)}</span></div>`}
-function replayPanel(){
-  const n=replay.events.length,ev=replay.events[replay.i],nm=u=>esc(st.players[u]?.name||'?');
-  const pct=Math.round(100*Math.max(0,replay.i+(replay.phase==='result'||replay.phase==='show'?1:0))/n);
-  let h=`<div class="panel"><span class="eyebrow">Last night on the block · ${replay.day===0?'Setup':DW()+' '+replay.day}${replay.i>=0?` · ${replay.i+1} of ${n}`:''}</span><div class="progress"><span style="width:${pct}%"></span></div>`;
-  if(replay.i<0)h+=`<p>${n} thing${n===1?'':'s'} happened while you were away. Step through them one at a time and watch each play out on the board.</p>${catSummary()}`;
-  if(replay.i>=0)h+=evHead(ev);
-  if(replay.i<0){}
-  else if(ev.t==='atk'&&ev.rolls&&ev.rolls.length){
-    const done=replay.phase==='result';
-    h+=`<p><strong>${nm(ev.u)}</strong> hits <strong>${nm(ev.d)}</strong> at ${esc(label(st,ev.to))}: ${ev.send} vs ${ev.def0}</p>
-    ${(()=>{const r=replay.roll,aT=r?r[0]+ev.aB:0,dT=r?r[1]+ev.dB:0,aw=r&&aT>dT;
-      const msg=!r?'':aw?`${nm(ev.u)} wins the roll, ${aT} to ${dT}.`:aT===dT?tieMsg(ev,aT):`${nm(ev.d)} wins the roll, ${dT} to ${aT}.`;
-      return `<div class="duel">${fighterBox('Attacking',ev.u,r&&r[0],ev.aB,ev.aBk,ev.aDie,replay.att,r?(aw?'win':'lose'):'')}<span class="vs">VS</span>${fighterBox('Defending',ev.d,r&&r[1],ev.dB,ev.dBk,ev.dDie,replay.def,r?(aw?'lose':'win'):'')}</div>`+(msg?`<p class="roundmsg">${msg}</p>`:'')})()}
-    ${done?`<p class="${ev.res==='took'?'ok':'bad'}"><strong>${ev.res==='took'?`${nm(ev.u)} took the corner with ${ev.left} left.`:ev.res==='retreat'?`${nm(ev.u)} pulled back with ${ev.left}. ${nm(ev.d)} held.`:`${nm(ev.u)} was wiped out. ${nm(ev.d)} held.`}</strong></p>`:'<p class="small muted">Rolling… lower roll loses a recruit.</p>'}`}
-  else h+=replay.phase==='drive'&&ev.t==='atk'?`<p><strong>${nm(ev.u)}</strong> rolls up on ${esc(label(st,ev.to))} with ${ev.send}…</p>`:`<p>${esc(ev.text)}</p>`;
-  const fighting=replay.phase==='fight',last=replay.i>=n-1;
-  h+=`<div class="row">${replay.i<0?`<button class="btn primary" data-act="rp-next">Start the recap</button>`:
-    `<button class="btn" data-act="rp-back" ${replay.i>0?'':'disabled'}>Back</button><button class="btn primary" data-act="rp-next">${fighting?'Show result':last?'Done':'Next'}</button>`}
-    <button class="linkbtn" data-act="rp-skip">Skip to the end</button></div></div>`;
-  return h}
 let rollAnim=null;
 function seenKey(){return 'sc-sales-'+(st&&st.gameId)+'-'+me}
 function lastSales(){if(!st||!st.log||!me)return null;for(const d of st.log){const x=d.income&&d.income[me];if(x)return{day:d.day,...x}}return null}
@@ -1622,19 +1541,6 @@ function rulesView(){if(rMode==='index')return rulesIndex();
 
 function resetConfirm(){return confirmReset?`<div class="banner">This wipes the board and every crew. <div class="row" style="margin-top:8px"><button class="btn primary" data-act="reset-yes">Yes, wipe it</button><button class="btn" data-act="reset-no">Keep playing</button></div></div>`:''}
 
-function cornerOptions(list,selected,withOwner){return list.map(i=>{const co=st.corners[i];const o=co.o?st.players[co.o]?.name:'empty';
-  return `<option value="${i}" ${+selected===i?'selected':''}>${esc(label(st,i))} · ${withOwner?esc(o)+' · ':''}${co.s}</option>`}).join('')}
-function ordersView(){
-  const p=myP();
-  if(st.status==='over')return `<div class="panel"><h2>The campaign is over</h2><p class="muted">Check the board for the final standings.</p></div>`;
-  if(!p)return `<div class="panel"><h2>You're watching</h2><p class="muted">This campaign started without you. You can follow the board and the log.</p></div>`;
-  if(p.alive===false)return `<div class="panel"><h2>Your crew is out</h2><p class="muted">You lost your last corner. You can still follow the board and the log.</p></div>`;
-  if(morningPending())return `<div class="panel"><h2>Start your day first</h2><p class="muted">Watch what happened last night and roll for sales on the Board tab. Then your orders for ${DW()} ${st.day} unlock.</p><div class="row"><button class="btn primary" data-act="tab" data-tab="board">Start my day</button></div></div>`;
-  ensureDraft();
-  const sent=hasOrder(me);
-  let h=`<div class="panel"><span class="eyebrow">${st.status==='setup'?'Setup day':DW()+' '+st.day} orders</span><p>${sent?(dirty?'<span class="bad">You have unsent changes.</span>':'<span class="ok">Orders in.</span> You can change them until the day resolves.'):'No orders sent yet.'} <span class="muted">Deadline ${esc(fmtTime(st.nextResolveAt))}.</span></p></div>`;
-  return h+(st.status==='setup'?setupOrders():dayOrders());
-}
 // Loading-screen style showcase while setting up: the bosses in this game, alternating with quick tips. Changes every few seconds; tap for the next one.
 const SHOW_TIPS=[
   ['Points','1 point per corner, 2 for each Full Intersection, 3 for each Block, and 2 for the Biggest Crew. First to the target wins.'],
@@ -1694,10 +1600,6 @@ function placePanel(){
     <div class="seg" role="group" aria-label="What a tap does" style="min-width:170px"><button data-act="pmode" data-m="add" aria-pressed="${placeMode==='add'}">+ Add</button><button data-act="pmode" data-m="remove" aria-pressed="${placeMode==='remove'}">− Remove</button></div></div>
   <div class="youare" style="--crew:${esc(crewColor(me))}">${avatar(charOf(me),crewColor(me),32)}<span><b>You're ${esc(myP().name)}</b> · ${placeMode==='add'?`tap your <i class="sw"></i><b class="cn">${COLOR_NAME[crewColor(me)]||'glowing'}</b> corners`:'tap a ringed corner to take one back'}</span></div>
   <div class="row pl-tools"><button class="btn" data-act="pl-even">Spread evenly</button><button class="btn" data-act="pl-clear" ${placedCount()?'':'disabled'}>Clear</button></div><div class="row phase-nav"><button class="btn primary" style="flex:1" data-act="submit" ${canWrite&&(dirty||!sent)?'':'disabled'}>${sent&&!dirty?'Placement sent ✓':sent?'Update placement':'Send placement'}</button></div></div>${vm==='panel'?showcase():''}`}
-function setupOrders(){
-  const left=START_SOLDIERS-placedCount();
-  return `<div class="panel"><h2>Place your crew on the board</h2><p class="muted">Tap your corners on the map to add recruits. You have ${left} of ${START_SOLDIERS} left to place.</p>
-  <div class="row"><button class="btn primary" data-act="tab" data-tab="board">Go to the board</button></div></div>`}
 // Upgrade cards lead with what you'd be buying; what you have now is the small print.
 const UPV={weapon:t=>`Fights roll 1–${t.d}`,sugar:t=>`Sales roll 1–${t.d}`,whip:t=>`${WHIP_ATK[TIERS.whip.indexOf(t)]} attacks × ${t.cap} kids`,rep:t=>`${repStr(t.b)} on every fight`};
 const UPS={weapon:t=>`1–${t.d}`,sugar:t=>`1–${t.d}`,whip:t=>`${WHIP_ATK[TIERS.whip.indexOf(t)]}×${t.cap}`,rep:t=>repStr(t.b)};
@@ -1710,30 +1612,6 @@ function shopRow(cat,name){const p=myP(),k=draft.buy[cat],own=TIERS[cat][p[cat]]
     ${next?`<button class="tile-b" data-act="buy" data-cat="${cat}" data-d="1" ${cost<=left?'':'disabled'} aria-label="${buying?'Also buy':'Buy'} ${esc(next.n)} for $${cost}">${buying?`+ ${esc(next.n)} · $${cost}`:`Buy · $${cost}`}${cost<next.c?' 🏷':''}</button>`:''}
     ${k?`<button class="tile-u" data-act="buy" data-cat="${cat}" data-d="-1" aria-label="Undo ${name} upgrade">Undo</button>`:''}
     <span class="upc-now">${!buying&&!next?'Top of the line':`Now: ${esc(own.n)} · ${UPS[cat](own)}`}</span></div>`}
-function dayOrders(){
-  const p=myP(),mine=cornersOf(st,me),others=st.corners.map((c,i)=>i).filter(i=>st.corners[i].o!==me),left=cashLeft(),cap=capToday(),b=draft.buy;
-  let h=`<div class="panel"><h2>Shop</h2><div class="shop">${shopRow('weapon','Weapons')}${shopRow('sugar','Sugar')}${shopRow('whip','Rideshare')}${shopRow('rep','Street Cred')}
-    <div class="shop-row"><div class="shop-name"><span class="eyebrow">Recruits</span><strong>Recruits</strong> <span class="mono small">$${SOLDIER_COST} each</span></div><div class="shop-next">Arrive before any fighting</div>
-    <div class="stepper"><button data-act="sold" data-d="-1" ${b.soldiers?'':'disabled'} aria-label="One fewer">−</button><span class="n">${b.soldiers}</span><button data-act="sold" data-d="1" ${left>=10?'':'disabled'} aria-label="One more">+</button><button data-act="sold" data-d="5" ${left>=50?'':'disabled'}>+5</button></div></div></div>`;
-  if(b.soldiers)h+=`<div class="field"><label for="recruitsTo">Send recruits to</label><select id="recruitsTo" data-f="recruitsTo">${cornerOptions(mine,draft.recruitsTo??mine.slice().sort((x,y)=>st.corners[y].s-st.corners[x].s)[0])}</select></div>`;
-  h+=`<div class="totals"><span>Cash $${p.cash} − spend $${spend()}</span><span class="${left<0?'bad':'ok'}">$${left} left</span></div></div>`;
-  h+=`<div class="panel"><h2>Attacks</h2><p class="small muted">Your Rideshare fits ${atkToday()} attacks of ${cap} kids. One recruit always stays behind. Attacks run in turns with the other crews, so a corner can change hands before your attack lands.</p>`;
-  draft.attacks.forEach((a,k)=>{const fs=st.corners[a.from]?.s||0,extra=(b.soldiers&&+draft.recruitsTo===+a.from)?b.soldiers:0,max=Math.max(1,Math.min(cap,fs+extra-1));
-    h+=`<div class="attack"><div class="head"><strong>Attack ${k+1}</strong><button class="linkbtn" data-act="atk-del" data-k="${k}">Remove</button></div>
-    <div class="row"><div class="field"><label for="atk-${k}-from">From</label><select id="atk-${k}-from" data-f="atk-from" data-k="${k}">${cornerOptions(mine,a.from)}</select></div>
-    <div class="field"><label for="atk-${k}-to">Target</label><select id="atk-${k}-to" data-f="atk-to" data-k="${k}">${cornerOptions(others,a.to,true)}</select></div></div>
-    <div class="row"><div class="field"><label for="atk-${k}-n">Send (max ${max})</label><input id="atk-${k}-n" type="number" min="1" max="${max}" value="${a.n}" data-f="atk-n" data-k="${k}"></div>
-    <div class="field"><label for="atk-${k}-r">Retreat when down to</label><input id="atk-${k}-r" type="number" min="0" value="${a.retreatAt||0}" data-f="atk-r" data-k="${k}"></div></div></div>`});
-  h+=`<div class="row"><button class="btn" data-act="atk-add" ${others.length&&mine.length?'':'disabled'}>Add an attack</button></div></div>`;
-  h+=`<div class="panel"><h2>End-of-day move</h2><p class="small muted">After the fighting, move recruits from one of your corners to one other.</p>`;
-  if(draft.move){const m=draft.move;h+=`<div class="row"><div class="field"><label for="mv-from">From</label><select id="mv-from" data-f="mv-from">${cornerOptions(mine,m.from)}</select></div>
-    <div class="field"><label for="mv-to">To</label><select id="mv-to" data-f="mv-to">${cornerOptions(mine,m.to)}</select></div>
-    <div class="field" style="flex:0 1 110px"><label for="mv-n">How many</label><input id="mv-n" type="number" min="1" value="${m.n}" data-f="mv-n"></div></div>
-    <div class="row"><button class="linkbtn" data-act="mv-del">Remove move</button></div>`}
-  else h+=`<div class="row"><button class="btn" data-act="mv-add" ${mine.length>1?'':'disabled'}>Add a move</button></div>`;
-  h+=`</div><div class="panel"><div class="row"><button class="btn primary" data-act="submit" ${left<0||!canWrite?'disabled':''}>${hasOrder(me)?'Update orders':'Send orders'} for ${DW()} ${st.day}</button>${left<0?'<span class="small bad">You\'re over budget.</span>':''}</div></div>`;
-  return h;
-}
 let crewPickOpen=false;
 function allyBox(u){if(!st||st.status!=='active'||!me||u===me||!iPlay())return'';const p=myP(),q=st.players[u];if(!p||!q||q.alive===false)return'';ensureDraft();
   const mine=allyOf(st,me);
@@ -1746,7 +1624,7 @@ function allyBox(u){if(!st||st.status!=='active'||!me||u===me||!iPlay())return''
   return `<div class="allybox"><button class="btn" data-act="ally-propose" data-u="${esc(u)}">${ALLY_SVG}Propose Alliance</button><span class="small muted">${ALLY_TURNS} turns · ${ALLY_CAP-(p.allyCount|0)} of ${ALLY_CAP} left</span></div>`}
 const ALLY_SVG='<svg class="allyic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 12l4-4 4 2 3-2 5 1 4 3-3 3-3-1-3 3-3-1-2 2z" fill="#f7d538" stroke="#141414" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 10l3 3M12 9l3 3" stroke="#141414" stroke-width="1.4" stroke-linecap="round"/></svg>';
 function crewsView(){
-  const alive=aliveUids(st),ml=st.status==='active'?marketList(st,4):[];
+  const ml=st.status==='active'?marketList(st,4):[];
   let h=(ml.length?`<div class="panel marketsched"><span class="eyebrow">Market Days · every ${MARKET_EVERY} turns</span><div class="mkrow">${ml.map(m=>{const now=m.day===st.day;return `<div class="mk ${now?'now':''}"><span class="ni ${now?'k-'+m.k:'k-mystery'}">${now?STREET_ICON[m.k]:'?'}</span><b>${DW()} ${m.day}</b><small>${now?STREET[m.k].n:'Surprise'}</small></div>`}).join('')}</div></div>`:'')+`<div class="crews">`+seatOrder(st).map(u=>{const p=st.players[u],w=TIERS.weapon[p.weapon],s=TIERS.sugar[p.sugar],v=TIERS.whip[p.whip],r=TIERS.rep[p.rep];
     return `<div class="crew ${p.alive===false?'out':''}" style="border-left-color:${esc(p.color)}"><div class="row" style="justify-content:space-between"><div class="crewhead">${avatar(charOf(u),p.color,44)}<div class="who"><h3>${esc(p.name)}${u===me?' (you)':''}</h3>${CHAR_BY[charOf(u)]?`<span class="small muted">${CHAR_BY[charOf(u)].name} “${CHAR_BY[charOf(u)].nick}”</span>`:''}${u===me&&iPlay()?'<button class="linkbtn" style="padding-left:0;text-align:left" data-act="crew-pick">Change character</button>':''}</div></div>
     <span class="small ${p.alive===false?'bad':hasOrder(u)?'ok':'muted'}">${p.alive===false?'Out':p.cpu==='conceded'?'Conceded · computer':p.cpu==='idle'?'Away · computer':p.bot?'Computer':st.status==='over'?'':hasOrder(u)?'Orders in':'Thinking…'}</span></div>
@@ -1778,7 +1656,7 @@ document.addEventListener('wheel',e=>{if(e.target.closest&&e.target.closest('.st
 let lobbyAdv=false,lobbyPub=true,lobbyCrews=4,lobbyMode='game',lobbyNews=true,lobbyLen='std',lobbySudden=80,lobbyBasic=(()=>{try{return !localStorage.getItem('sc-played')}catch(e){return true}})();
 const SUDDEN_OPTS=[0,60,70,80,90,100];
 const REACTS=['Nice try 😏','Truce?','You’ll pay for that!','GG 🍋','Oops 😬','Watch your corners','Lemonade’s on me','😂'];
-let reacts={},reactSeen={},toasts=[],reactOpen=false,reactAt=0,reactTo='';
+let reactSeen={},toasts=[],reactOpen=false,reactAt=0,reactTo='';
 function onReacts(q){const now=Date.now();q.docs.forEach(d=>{const r=d.data();if(!r||!st||r.gameId!==st.gameId)return;const k=d.id+':'+r.at;if(reactSeen[k])return;reactSeen[k]=1;if(r.to&&r.to!==me&&r.u!==me)return;if(now-r.at<20000&&REACTS[r.k]!=null){toasts.push({u:r.u,k:r.k,to:r.to||'',at:now});setTimeout(()=>{toasts=toasts.filter(t=>now!==t.at);render()},4200);render()}})}
 function reactToasts(){if(!toasts.length||!st)return'';return `<div class="rtoasts" aria-live="polite">${toasts.slice(-3).map(t=>{const p=st.players[t.u];if(!p)return'';return `<div class="rtoast" style="--c:${esc(crewColor(t.u))}">${avatar(charOf(t.u),crewColor(t.u),26)}<span><b>${t.u===me&&t.to?'You':esc((CHAR_BY[charOf(t.u)]||{}).name||p.name)}${t.to?` → ${t.to===me?'you':esc((CHAR_BY[charOf(t.to)]||{}).name||(st.players[t.to]||{}).name||'')}`:''}:</b> ${esc(REACTS[t.k])}</span></div>`}).join('')}</div>`}
 function reactBtn(){if(!st||st.status!=='active'||!iPlay())return'';return `<button class="reactbtn ${reactOpen?'on':''}" data-act="react-open" aria-label="Send a reaction" aria-expanded="${reactOpen}">💬</button>${reactOpen?`<div class="reactpick" role="menu"><div class="reactto" role="group" aria-label="Send to"><span class="small muted">To</span><button data-act="react-to" data-u="" aria-pressed="${!reactTo}">Everyone</button>${aliveUids(st).filter(u=>u!==me).map(u=>`<button class="rt-crew" data-act="react-to" data-u="${esc(u)}" aria-pressed="${reactTo===u}" aria-label="Only ${esc(st.players[u].name)}" style="--c:${esc(crewColor(u))}">${avatar(charOf(u),crewColor(u),24)}</button>`).join('')}${reactTo&&st.players[reactTo]?`<span class="small rt-only">Only ${esc((CHAR_BY[charOf(reactTo)]||{}).name||st.players[reactTo].name)} sees it</span>`:''}</div>${REACTS.map((t,i)=>`<button role="menuitem" data-act="react" data-k="${i}">${esc(t)}</button>`).join('')}</div>`:''}`}
@@ -1850,7 +1728,7 @@ document.addEventListener('click',async e=>{
         else if(d.aim==='mine'){if([0,1,2,3].some(q=>st.corners[(i>>2)*4+q].o===me))t={k,it:i>>2};else notice='Pick an intersection where you hold a corner.'}
         else t={k,it:i>>2};
         sel=null;if(t){draft.trick=t;trickPick=null;dirty=true;notice=''}return render()}
-      if(dayPhase==='shop'){notice='';if(own&&shopTab==='recruits'){if(recMode==='add'){if(recPlaced()<draft.buy.soldiers||cashLeft()>=recPrice(st,me,draft.buy.soldiers)){if(recPlaced()>=draft.buy.soldiers)draft.buy.soldiers++;draft.recruits[i]=(draft.recruits[i]|0)+1;dirty=true}else notice=ootOn(st)&&soldiersOf(st,me)+draft.buy.soldiers>=LOCALS?`Not enough cash: Out-of-Towners cost $${recPrice(st,me,draft.buy.soldiers)} each.`:"Not enough cash for another recruit."}
+      if(dayPhase==='shop'){notice='';if(own&&shopTab==='recruits'){if(recMode==='add'){if(recPlaced()<draft.buy.soldiers||cashLeft()>=recPrice(st,me,draft.buy.soldiers)){if(recPlaced()>=draft.buy.soldiers)draft.buy.soldiers++;draft.recruits[i]=(draft.recruits[i]|0)+1;dirty=true}else notice=soldiersOf(st,me)+draft.buy.soldiers>=LOCALS?`Not enough cash: Out-of-Towners cost $${recPrice(st,me,draft.buy.soldiers)} each.`:"Not enough cash for another recruit."}
         else if(draft.recruits[i]>0){draft.recruits[i]--;if(!draft.recruits[i])delete draft.recruits[i];draft.buy.soldiers=Math.max(0,draft.buy.soldiers-1);dirty=true}}return render()}
       if(dayPhase==='move'){if(own){if(movePick==null||movePick===i){movePick=movePick===i?null:i;if(movePick!=null)zoomOutForPick();else restoreZoom()}else openMove(movePick,i)}return render()}
       if(dayPhase==='review')return render();
@@ -1861,9 +1739,6 @@ document.addEventListener('click',async e=>{
       return render()}
     sel=sel===i?null:i;return render()}
   if(act==='pick-clear'){pick={from:null,to:null};restoreZoom();return render()}
-  if(act==='sel-clear'){sel=null;return render()}
-  if(act==='zoom'){if(!pv)return;const z=el.dataset.z,{W,H}=boardDims;if(z==='in')pv.vh=Math.max(170,pv.vh/1.35);else if(z==='out')pv.vh=Math.min(Math.max(W,H)*1.05,pv.vh*1.35);else{pv.vh=Math.max(W,H);pv.cx=W/2;pv.cy=H/2}return render()}
-  if(act==='admin-t'){adminOpen=!adminOpen;return render()}
   if(act==='phase'){notice='';dayPhase=el.dataset.p;pick={from:null,to:null};movePick=null;atkPop=null;movePop=null;sel=null;render();const t=document.querySelector('.phases');if(t)t.scrollIntoView({block:'nearest'});return}
   if(act==='mv-pick-clear'){movePick=null;restoreZoom();return render()}
   if(act==='mv-edit'){ensureDraft();dayPhase='move';if(draft.move)openMove(draft.move.from,draft.move.to);return render()}
@@ -1914,14 +1789,10 @@ document.addEventListener('click',async e=>{
   if(act==='start'){const ns=startFrom(st);return save(()=>srvAct('start',{},()=>stateRef.set(ns)))}
   if(act==='reset'){confirmReset=true;return render()}
   if(act==='intro-done'){introSeen=true;try{localStorage.setItem('sc-intro','1')}catch(e){}return render()}
-  if(act==='add-bot'||act==='fill-bots'){const ids=Object.keys(st.players),room=Math.max(ids.length,st.seats||6)-ids.length;const n=act==='fill-bots'?room:Math.min(1,room);if(n<1)return render();
-    const used=Object.values(st.players).map(p=>p.name),styles=Object.keys(BOT_STYLES),tk=Object.assign({},takenByOthers(null)),add={};let nb=Object.values(st.players).filter(p=>p.bot).length;
-    for(let k=0;k<n;k++){const name=BOT_NAMES.find(x=>!used.includes(x))||'Computer crew',id='b'+Math.random().toString(36).slice(2,10),fc=(CHARS.find(c=>!tk[c.id])||{}).id||null;used.push(name);if(fc)tk[fc]=1;
-      add[id]={name,seat:Date.now()+k,bot:true,level:st.botLevel||'normal',style:styles[nb++%styles.length],char:fc}}
-    return save(()=>srvAct(act,{},()=>stateRef.update({players:add})))}
-  if(act==='add-test'){const n=Object.values(st.players).filter(p=>p.ctrl).length+1,id='t'+Math.random().toString(36).slice(2,10);
-    const tk=takenByOthers(null),fc=(CHARS.find(c=>!tk[c.id])||{}).id||null;
-    return save(()=>srvAct('add-test',{},()=>stateRef.update({players:{[id]:{name:'Test crew '+n,seat:Date.now(),ctrl:realMe,char:fc}}})))}
+  if(act==='add-bot'){const ids=Object.keys(st.players),room=Math.max(ids.length,st.seats||6)-ids.length;if(room<1)return render();
+    const used=Object.values(st.players).map(p=>p.name),styles=Object.keys(BOT_STYLES),tk=Object.assign({},takenByOthers(null)),nb=Object.values(st.players).filter(p=>p.bot).length;
+    const name=BOT_NAMES.find(x=>!used.includes(x))||'Computer crew',id='b'+Math.random().toString(36).slice(2,10),fc=(CHARS.find(c=>!tk[c.id])||{}).id||null;
+    return save(()=>srvAct('add-bot',{},()=>stateRef.update({players:{[id]:{name,seat:Date.now(),bot:true,level:st.botLevel||'normal',style:styles[nb%styles.length],char:fc}}})))}
   if(act==='undo'&&serverNights()){return save(()=>srvAct('undo',{},()=>0))}
   if(act==='undo'){return save(async()=>{const pv=await db.doc('game/prev').get();if(!pv.exists||!pv.data().state){notice='Nothing to undo.';return}
     await stateRef.set(pv.data().state);await db.doc('game/prev').delete();draftKey='';notice='Rolled back one day. Orders from that day are back in place.'})}
@@ -1936,7 +1807,6 @@ document.addEventListener('click',async e=>{
   if(act==='report-nick'){const u=el.dataset.u;if(!window.LL||!LL.report||!st.players[u]||!st.players[u].nick)return;LL.report(LL.code(),u);return render()}
   if(act==='bot-skill'){const u=el.dataset.u;if(!st.players[u]||!st.players[u].bot)return;return save(()=>srvAct('bot-skill',{u,l:el.dataset.l},()=>stateRef.update({players:{[u]:{level:el.dataset.l}}})))}
   if(act==='rm-bot'){const u=el.dataset.u;if(!st.players[u]||!st.players[u].bot||st.status!=='lobby')return;const ns=JSON.parse(JSON.stringify(st));delete ns.players[u];return save(()=>srvAct('rm-bot',{u},()=>stateRef.set(ns)))}
-  if(act==='bot-lvl'){const l=el.dataset.l;return save(()=>srvAct('bot-lvl',{l},()=>stateRef.update({botLevel:l})))}
   if(!st||!draft&&!['from-here','move-here','attack-this','recruit-here'].includes(act))return;
   if(['from-here','move-here','attack-this','recruit-here'].includes(act)){ensureDraft();
     if(act==='from-here'){const a=defaultAttack();a.from=sel;a.n=Math.max(1,Math.min(capToday(),st.corners[sel].s-1));draft.attacks.push(a)}
@@ -1945,7 +1815,6 @@ document.addEventListener('click',async e=>{
     if(act==='recruit-here'){draft.recruitsTo=sel;if(!draft.buy.soldiers&&cashLeft()>=10)draft.buy.soldiers=1}
     dirty=true;return setTab('orders')}
   const d=+el.dataset.d;
-  if(act==='pl'){const i=el.dataset.i,used=Object.values(draft.place).reduce((a,b)=>a+(b|0),0);draft.place[i]=Math.max(0,(draft.place[i]|0)+Math.min(d,START_SOLDIERS-used));dirty=true}
   if(act==='buy'){draft.buy[el.dataset.cat]=Math.max(0,draft.buy[el.dataset.cat]+d);dirty=true}
   if(act==='rec-max'){let n=0;while(n<500&&cashLeft()>=recPrice(st,me,draft.buy.soldiers)){draft.buy.soldiers++;n++}spreadRecruits();dirty=true;return render()}
   if(act==='rec-spread'){spreadRecruits();dirty=true;return render()}
@@ -1990,9 +1859,7 @@ document.addEventListener('click',async e=>{
   if(act==='loan'){draft.loan=!draft.loan;dirty=true}
   if(act==='repay'){draft.repay=Math.max(0,(draft.repay|0)+d*LOAN_STEP);dirty=true}
   if(act==='rec-clear'){draft.buy.soldiers=0;draft.recruits={};dirty=true;return render()}
-  if(act==='atk-add'){draft.attacks.push(defaultAttack(sel!=null&&st.corners[sel].o!==me?sel:undefined));dirty=true}
   if(act==='atk-del'){draft.attacks.splice(+el.dataset.k,1);atkPop=null;pick={from:null,to:null};dirty=true}
-  if(act==='mv-add'){const m=cornersOf(st,me);draft.move={from:m[0],to:m[1],n:1};dirty=true}
   if(act==='mv-del'){draft.move=null;movePop=null;movePick=null;dirty=true}
   if(act==='submit'){const o=JSON.parse(JSON.stringify(draft));if(o.buy.soldiers)o.recruitsTo=recruitDest();o.recruits=Object.fromEntries(Object.entries(o.recruits||{}).filter(([k,v])=>v>0));
     Object.assign(o,{gameId:st.gameId,day:st.day,uid:me,at:Date.now()});
@@ -2000,13 +1867,8 @@ document.addEventListener('click',async e=>{
   render();
 });
 document.addEventListener('change',e=>{const el=e.target;
-  if(el.id==='actas'){me=el.value;draftKey='';dirty=false;sel=null;notice='';setTimeout(render,0);return}const f=el.dataset&&el.dataset.f;if(!f||!draft)return;const v=parseInt(el.value,10),k=+el.dataset.k;
-  if(f==='recruitsTo')draft.recruitsTo=v;
-  if(f==='atk-from')draft.attacks[k].from=v;if(f==='atk-to')draft.attacks[k].to=v;
-  if(f==='atk-n')draft.attacks[k].n=Math.max(1,v||1);if(f==='atk-r')draft.attacks[k].retreatAt=Math.max(0,v||0);
-  if(f==='mv-from')draft.move.from=v;if(f==='mv-to')draft.move.to=v;if(f==='mv-n')draft.move.n=Math.max(1,v||1);
-  dirty=true;setTimeout(render,0)});
-document.addEventListener('input',e=>{const t=e.target;if(t&&t.id&&/^(f-|j-)/.test(t.id))formVals[t.id]=t.value;if(t&&t.id==='f-len'){const o=document.getElementById('f-len-out');if(o)o.textContent=t.value;t.setAttribute('aria-valuetext',t.value+(lobbyMode==='campaign'?' days':' turns'))}});
+  if(el.id==='actas'){me=el.value;draftKey='';dirty=false;sel=null;notice='';setTimeout(render,0);}});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.id&&/^(f-|j-)/.test(t.id))formVals[t.id]=t.value});
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.id==='f-turn')formVals['f-turn']=t.value});
 let swipeX=null;
 document.addEventListener('pointerdown',e=>{const c=e.target.closest&&e.target.closest('[data-swipe]');swipeX=c?e.clientX:null});
@@ -2106,8 +1968,6 @@ function navRow(){if(TUT)return'';const b=[];
   b.push(`<button class="btn primary navb" data-act="tut-go">${tutDone()?'Replay the tutorial':'Play the tutorial'}</button>`);
   b.push(`<button class="btn primary navb" data-act="tab" data-tab="rules">How to play</button>`);
   return `<div class="navrow" style="--n:${b.length}">${b.join('')}</div>`}
-function tutCard(){if(TUT)return'';return tutDone()?`<div class="row" style="justify-content:center"><button class="linkbtn small" data-act="tut-go">Replay the tutorial</button></div>`
-  :`<div class="panel tutcard"><div><b>New to Lemon Lyfe?</b><p class="small muted">Learn the basics in a 5-minute practice game against the computer.</p></div><button class="btn primary" data-act="tut-go">Start the tutorial</button></div>`}
 function tutState(){
   const lob={gameId:'tutorial-1',status:'lobby',hostId:me,mode:'game',lcs:false,basic:true,sudden:0,lenSet:'std',news:false,turnMs:864e5,resolveMin:1200,maxDays:LEN_BACKSTOP.std,createdAt:Date.now(),tut:true,botLevel:'easy',
     players:{[me]:{name:"Zuri's Crew",seat:1,char:'zuri'},tbot:{name:"Mateo's Crew",seat:2,bot:true,style:'turtle',char:'mateo'},pbot:{name:"Priya's Crew",seat:3,bot:true,style:'turtle',char:'priya'},kbot:{name:"Kenji's Crew",seat:4,bot:true,style:'turtle',char:'kenji'}}};
@@ -2309,4 +2169,4 @@ function waitLobby(k){if(!serverNights())return;const w=lobbyWait={k,at:Date.now
 function syncOrderSubs(){if(!serverNights()||!db)return;const ids=[realMe].concat(st&&st.players?Object.keys(st.players).filter(u=>st.players[u]&&st.players[u].ctrl===realMe):[]);
   ids.forEach(u=>{if(!u||ordSubs[u])return;ordSubs[u]=1;db.doc('orders/'+u).onSnapshot(s=>{if(s.exists)orders[u]=s.data();else delete orders[u];if(!dirty)draftKey='';render()},e=>{})})}
 
-;globalThis.__engine={resolveDay,botOrders,normalizeNames,humansAlive,aliveUids,isCpu,startFrom,canAlly,offerFrom,surrenderAvail,ALLY_TURNS,TESTER_HASH,ptsOf,cornersOf,CHARS,CHAR_BY,BOT_NAMES,BOT_STYLES,LEN_BACKSTOP,LEN_MIN,LEN_MAX,CAMP_MAX,SUDDEN_OPTS};
+;globalThis.__engine={resolveDay,botOrders,normalizeNames,humansAlive,aliveUids,isCpu,startFrom,canAlly,offerFrom,surrenderAvail,ALLY_TURNS,TRICKS,ptsOf,cornersOf,CHARS,CHAR_BY,BOT_NAMES,BOT_STYLES,LEN_BACKSTOP,LEN_MIN,CAMP_MAX,SUDDEN_OPTS};

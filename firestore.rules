@@ -1,16 +1,18 @@
 rules_version = '2';
-// Lemon Lyfe database rules. Publish by pasting into Firebase console > Firestore > Rules
-// (deploy.sh does not publish rules). No access codes: anyone signed in (guest or Google) can play.
+// Lemon Lyfe database rules, published by deploy.sh. Anyone signed in (guest or Google) can play.
 // Players never write a game themselves: lobby setup, moves and nights all go through the server
 // (Cloud Functions), which checks every request. Players only write their own requests.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
-    function small() { return request.resource.data.keys().size() < 12 && (!('j' in request.resource.data) || request.resource.data.j.size() < 20000); }
+    // What a phone may write: its JSON (up to 20,000 characters) and the time, nothing else.
+    function small() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['j', 't']) && d.j is string && d.j.size() < 20000 && d.get('t', 0) is number;
+    }
 
-    // Old beta access-code records and tester records: each player can read their own; only the server writes.
-    match /members/{uid} { allow read: if signedIn() && request.auth.uid == uid; }
+    // Tester records: each player can read their own; added by hand in the console.
     match /testers/{uid} { allow read: if signedIn() && request.auth.uid == uid; }
 
     // Lifetime stats and nicknames: each player reads their own; only the server writes them.
@@ -30,6 +32,7 @@ service cloud.firestore {
         return request.auth.uid == id
           || (hasState() && state().get('c', {}).get(id, '') == request.auth.uid);
       }
+      function realCode() { return code.matches('^[A-Z0-9]{4,8}$'); }
       function inGame() { return hasState() && request.auth.uid in state().get('p', []); }
 
       // The board, the undo copy and who has sent orders: anyone with the code can watch. Only the server writes.
@@ -41,7 +44,7 @@ service cloud.firestore {
         allow write: if signedIn() && mine(id) && inGame() && small();
       }
       // Requests to the server (open, join, set up a lobby; alliances, conceding...). The server checks each one.
-      match /acts/{id}   { allow write: if signedIn() && mine(id) && small(); }
+      match /acts/{id}   { allow write: if signedIn() && realCode() && mine(id) && small(); }
       // Timer nudges: players in the game only.
       match /pokes/{id}  { allow write: if signedIn() && mine(id) && inGame() && small(); }
       // Emoji reactions: everyone in the game sees them.

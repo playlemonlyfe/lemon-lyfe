@@ -37,9 +37,12 @@ the policy pages and `app-ads.txt`; it no longer runs the game.
 
 The rules are not copied by hand: `src/make_engine.py` copies them out of `src/sugar-corners.html`
 into `functions/engine_src.js`. Run it whenever the game rules change, then redeploy.
-`cd functions && node test.js` plays a short game through the server code offline.
+Players' orders are rebuilt from known fields before a night runs (`cleanOrders` in `functions/night.js`), so add any new
+order field there too. `cd functions && node test.js` plays a short game through the server code offline.
 
-The site only hands nights to the server when `src/site_options.json` has `"serverNights": true`.
+To try the game on a computer, open `build/game.html?mock=1` in a browser (`&tester=1` shows the test controls).
+
+The game only hands nights to the server when `src/site_options.json` has `"serverNights": true`.
 
 ### Deploying (from Google Cloud Shell, nothing to install)
 
@@ -48,18 +51,18 @@ The site only hands nights to the server when `src/site_options.json` has `"serv
 
 ```
 git clone https://github.com/playlemonlyfe/lemon-lyfe.git && cd lemon-lyfe
-(cd functions && npm ci)
 firebase login --no-localhost
-firebase deploy --only functions,firestore:indexes --project lemon-lyfe
+bash deploy.sh
 ```
 
-To update later: `cd lemon-lyfe && git pull && (cd functions && npm ci) && firebase deploy --only functions,firestore:indexes --project lemon-lyfe`
+To update later: `cd ~/lemon-lyfe && git pull && bash deploy.sh`
+
+`deploy.sh` runs the tests, then deploys the functions, the database rules and the indexes.
 
 ## Database rules
 
 `firestore.rules` is the live rule set: anyone signed in (guest or Google) can play, players only write their own
-orders and requests, and each player can only read their own orders. `deploy.sh` doesn't publish rules: paste the
-file into Firebase console > Firestore > Rules, or run `firebase deploy --only firestore:rules --project lemon-lyfe`.
+orders and requests, and each player can only read their own orders. `deploy.sh` publishes it along with the functions.
 Testers (who see the test controls) have a `testers/<player id>` document, added by hand in the console.
 
 ## Nicknames

@@ -2,7 +2,7 @@
   "name": "lemon-lyfe-app",
   "private": true,
   "version": "0.1.0",
-  "description": "Lemon Lyfe for Android and iPhone: the website game wrapped as an app with Capacitor.",
+  "description": "Lemon Lyfe for Android (iPhone later): the game packaged as an app with Capacitor.",
   "scripts": {
     "web": "python3 ../src/build_standalone.py ../src/firebase_config.json && node scripts/copy-web.js",
     "sync": "npm run web && npx cap sync android"
@@ -15,7 +15,6 @@
     "@capacitor/share": "^9.0.2"
   },
   "devDependencies": {
-    "@capacitor/assets": "4.0.0",
     "@capacitor/cli": "9.2.0"
   }
 }

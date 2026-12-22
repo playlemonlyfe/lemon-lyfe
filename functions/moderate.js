@@ -4,11 +4,12 @@
      node moderate.js dismiss "Name"     the name is fine: clear its reports
      node moderate.js unblock "Name"     let a blocked name be picked again
    If it says it can't find credentials, run once: gcloud auth application-default login */
-const admin = require('firebase-admin');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
 const { nickKey } = require('./names');
 const { clearNick } = require('./moderation');
-admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'lemon-lyfe' });
-const db = admin.firestore();
+initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'lemon-lyfe' });
+const db = getFirestore();
 
 async function reportsFor(key) { return (await db.collection('reports').where('key', '==', key).get()).docs; }
 async function main([cmd, name]) {

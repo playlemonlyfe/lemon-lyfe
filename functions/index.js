@@ -7,18 +7,20 @@ const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
-const admin = require('firebase-admin');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { nextState, dueAt, applyAct, staleReason, KEEP_MIN, forgetPlayer, listable, gameRecords, addToTotals, applyNicks, newLobby, applyLobby, LOBBY_KINDS, readyFor } = require('./night');
 const { checkNick, cleanNick, nickKey } = require('./names');
 const { reportNick } = require('./moderation');
-const eng = require('./engine');
-const crypto = require('crypto');
 
 setGlobalOptions({ region: 'northamerica-northeast1', maxInstances: 10 }); // same region as the Firestore database (Montreal)
-admin.initializeApp();
-const db = admin.firestore();
+initializeApp();
+const db = getFirestore();
 
 const read = snap => (snap.exists ? JSON.parse(snap.data().j) : null);
+// Orders and requests are written by players' phones: anything unreadable counts as not sent.
+const readPlayer = snap => { try { const o = JSON.parse(snap.data().j); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
 const ids = o => { const s = new Set(); for (const k in o.players || {}) { s.add(k); if (o.players[k] && o.players[k].ctrl) s.add(o.players[k].ctrl); } return [...s]; };
 const ctrlMap = o => { const c = {}; for (const k in o.players || {}) if (o.players[k] && o.players[k].ctrl) c[k] = o.players[k].ctrl; return c; };
 const wrap = obj => {
@@ -36,15 +38,15 @@ async function runNight(code, force = false) {
     const state = read(snap);
     if (!state) return false;
     const q = await tx.get(db.collection(`games/${code}/orders`));
-    const orders = q.docs.map(d => ({ id: d.id, obj: JSON.parse(d.data().j) }));
+    const orders = q.docs.map(d => ({ id: d.id, obj: readPlayer(d) }));
     const r = nextState(state, orders, Date.now(), force);
     if (!r) {
       // Players can only read their own orders, so the server lists who is in for everyone's "orders in" marks.
       const readyRef = db.doc(`games/${code}/game/ready`), ready = readyFor(state, orders);
       if (ready) { const cur = await tx.get(readyRef); if ((cur.exists ? cur.data().j : '') !== JSON.stringify(ready)) tx.set(readyRef, { j: JSON.stringify(ready) }); }
-      // Keep the scheduler's field in step with the state the players wrote.
+      // Keep the scheduler's field in step with the state.
       const due = dueAt(state);
-      if ((snap.data().due ?? null) !== due) tx.update(stateRef, { due: due ?? admin.firestore.FieldValue.delete() });
+      if ((snap.data().due ?? null) !== due) tx.update(stateRef, { due: due ?? FieldValue.delete() });
       return false;
     }
     tx.set(db.doc(`games/${code}/game/prev`), wrap({ state: r.prev }));
@@ -66,12 +68,12 @@ exports.onPoke = onDocumentWritten('games/{code}/pokes/{uid}', async ev => {
   await runNight(ev.params.code);
 });
 
-// Players' phones write the state when a game starts; tag it so the scheduler can find it.
+// Keeps each game's searchable fields, nicknames and lifetime stats in step with its state.
 exports.onState = onDocumentWritten('games/{code}/game/state', async ev => {
   const after = ev.data && ev.data.after;
   if (!after || !after.exists) return;
   const state = read(after), due = dueAt(state), data = after.data(), fix = {};
-  if (due !== (data.due ?? null)) fix.due = due ?? admin.firestore.FieldValue.delete();
+  if (due !== (data.due ?? null)) fix.due = due ?? FieldValue.delete();
   if (state && state.status && data.s !== state.status) fix.s = state.status;
   if (state && state.gameId && data.h !== (state.hostId || '')) fix.h = state.hostId || '';
   if (state && state.gameId && JSON.stringify(data.p || []) !== JSON.stringify(ids(state))) fix.p = ids(state);
@@ -149,19 +151,14 @@ exports.reportName = onCall(async req => {
 });
 
 // A player's request: lobby setup, alliances, conceding, surrender, and the tester's tools.
-// Testers: a testers/<player id> document (added by hand in the Firebase console), or an old beta access-code record.
-async function isTester(uid) {
-  if ((await db.doc(`testers/${uid}`).get()).exists) return true;
-  const m = await db.doc(`members/${uid}`).get();
-  const k = m.exists ? String(m.data().k || '') : '';
-  return !!k && crypto.createHash('sha256').update(k).digest('hex') === eng.TESTER_HASH;
-}
+// Testers: a testers/<player id> document, added by hand in the Firebase console.
+const isTester = async uid => (await db.doc(`testers/${uid}`).get()).exists;
 
 exports.onAct = onDocumentWritten('games/{code}/acts/{uid}', async ev => {
   const after = ev.data && ev.data.after;
   if (!after || !after.exists) return;
-  const { code, uid } = ev.params, req = JSON.parse(after.data().j || 'null');
-  if (!req || !req.kind) return;
+  const { code, uid } = ev.params, req = readPlayer(after);
+  if (!req || typeof req.kind !== 'string') return;
   const tester = ['force', 'undo', 'pause', 'news'].includes(req.kind) ? await isTester(uid) : false;
   const stateRef = db.doc(`games/${code}/game/state`), prevRef = db.doc(`games/${code}/game/prev`);
   if (LOBBY_KINDS.includes(req.kind)) return lobbyAct(code, uid, req);
@@ -242,6 +239,10 @@ exports.cleanup = onSchedule({ schedule: '15 4 * * *', timeZone: 'America/Toront
 exports.deleteAccount = onCall(async req => {
   const uid = req.auth && req.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  // Nickname first: onState puts approved nicknames back on crews, so the profile has to be gone before the games change.
+  const prof = await db.doc(`profiles/${uid}`).get();
+  if (prof.exists && prof.data().nick) await db.doc(`nicknames/${nickKey(prof.data().nick)}`).delete();
+  await db.doc(`profiles/${uid}`).delete();
   const q = await db.collectionGroup('game').where('p', 'array-contains', uid).get();
   let games = 0;
   for (const d of q.docs) {
@@ -252,19 +253,17 @@ exports.deleteAccount = onCall(async req => {
       if (!s) return [];
       const r = forgetPlayer(s, uid);
       if (r === 'delete') return 'delete';
-      if (r) tx.set(d.ref, wrap(r));
+      if (r) { tx.set(d.ref, wrap(r)); tx.delete(d.ref.parent.doc('prev')); } // the undo copy still has their name
       return Object.keys(s.players || {}).filter(k => k === uid || (s.players[k] && s.players[k].ctrl === uid));
     });
     if (gone === 'delete') { await db.recursiveDelete(gameRef); games++; continue; }
     for (const k of gone) for (const sub of ['orders', 'acts', 'pokes', 'reacts']) await db.doc(`games/${code}/${sub}/${k}`).delete();
     games++;
   }
-  const prof = await db.doc(`profiles/${uid}`).get();
-  if (prof.exists && prof.data().nick) await db.doc(`nicknames/${nickKey(prof.data().nick)}`).delete();
-  await db.doc(`profiles/${uid}`).delete();
   await db.recursiveDelete(db.doc(`stats/${uid}`));
-  await db.doc(`members/${uid}`).delete();
-  await admin.auth().deleteUser(uid).catch(e => { if (e.code !== 'auth/user-not-found') throw e; });
+  for (const col of ['members', 'testers']) await db.doc(`${col}/${uid}`).delete(); // members = access-code records left from the old beta
+  for (const f of ['uid', 'by']) for (const d of (await db.collection('reports').where(f, '==', uid).get()).docs) await d.ref.delete();
+  await getAuth().deleteUser(uid).catch(e => { if (e.code !== 'auth/user-not-found') throw e; });
   logger.info('account deleted', { games });
   return { ok: true, games };
 });

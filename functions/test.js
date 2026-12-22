@@ -115,9 +115,10 @@ console.log('all checks passed');
   assert(applyLobby(s, 'c', 'join', { char: 'zuri' }, 11) === null, 'no joining twice');
   assert(applyLobby(L, 'c', 'join', { char: 'nope' }, 11) === null, 'bad character refused');
   assert(applyLobby(s, 'c', 'add-bot', {}, 11) === null, 'only the host adds bots');
-  assert(applyLobby(s, 'c', 'bot-lvl', { l: 'hard' }, 11) === null, 'only the host sets bot level');
-  const f = applyLobby(s, 'h', 'fill-bots', {}, 11);
-  assert(f && Object.keys(f.players).length === 3, 'fill to seats');
+  const f = applyLobby(s, 'h', 'add-bot', {}, 11);
+  assert(f && Object.keys(f.players).length === 3, 'host adds a bot');
+  assert(applyLobby(f, 'h', 'add-bot', {}, 11) === null, 'no bots past the last seat');
+  assert(applyLobby(f, 'h', 'bot-skill', { u: '__proto__', l: 'hard' }, 11) === null, 'only real crews');
   assert(applyLobby(f, 'd', 'join', { char: 'kenji' }, 11) === null, 'full lobby refused');
   const bot = Object.keys(f.players).find(u => f.players[u].bot);
   assert(applyLobby(f, 'h', 'rm-bot', { u: 'c' }, 11) === null, 'host cannot kick a human with rm-bot');
@@ -129,6 +130,37 @@ console.log('all checks passed');
   const rd = readyFor(g, [{ id: 'c', obj: { uid: 'c', gameId: g.gameId, day: g.day } }, { id: 'h', obj: { uid: 'x', gameId: g.gameId, day: g.day } }, { id: 'z', obj: { uid: 'z', gameId: 'old', day: g.day } }]);
   assert(rd.u.join() === 'c' && rd.day === g.day, 'ready list has only valid orders, no contents');
   console.log('lobby ok');
+}
+// hostile orders: one player's phone sends nonsense, and the night still runs for everyone
+{
+  const { applyAct, cleanOrders, forgetPlayer } = require('./night');
+  const g = { gameId: 'X1', status: 'lobby', hostId: 'h', mode: 'game', basic: false, lenSet: 'std', turnMs: 3600e3, createdAt: 1,
+    players: { h: { name: 'H', seat: 1 }, a: { name: 'A', seat: 2, bot: true }, b: { name: 'B', seat: 3, bot: true }, c: { name: 'C', seat: 4 } } };
+  assert(applyAct({ gameId: 'X2', status: 'lobby', hostId: 'h', players: { h: {} } }, 'h', 'start', {}, false) === null, 'no starting alone');
+  let s = applyAct(g, 'h', 'start', {}, false);
+  const ord = (id, o) => ({ id, obj: Object.assign({ uid: id, gameId: 'X1', day: s.day }, o) });
+  for (let i = 0; i < 3; i++) s = nextState(s, [ord('h', {}), ord('c', {})], Date.now(), false).next;
+  const mine = s.corners.findIndex(c => c.o === 'h'), base = nextState(s, [ord('h', {}), ord('c', {})], Date.now(), false).next;
+  const bad = [{ attacks: 'abc' }, { attacks: {} }, { attacks: [null, 5, 'x'] }, { attacks: [{ from: mine, to: 'length', n: 1 }] }, { attacks: [{ from: '__proto__', to: 'constructor', n: 1 }] },
+    { buy: 'x', place: 7, recruits: [1], move: 'm', trick: 'stink' }, { buy: { soldiers: -5, weapon: 'x' }, repay: -100, move: { from: mine, to: mine, n: -3 } },
+    { trick: { k: 'batch', v: '__proto__' } }, { trick: { k: 'batch', v: 'constructor' } }, { trick: { k: '__proto__', it: 0 } }, { trick: { k: 'stink', it: '1<b>' } }];
+  for (const o of bad) {
+    const r = nextState(s, [ord('h', o), ord('c', {})], Date.now(), false);
+    assert(r && r.next.day === s.day + 1 && r.next.players.h.cash === base.players.h.cash, 'night runs despite ' + JSON.stringify(o));
+  }
+  assert(({}).salty === undefined && ({}).grudges === undefined, 'no player order can reach other games');
+  assert(nextState(s, [ord('h', {}), { id: 'c', obj: null }], Date.now(), false) === null, 'unreadable orders count as not sent');
+  const real = { uid: 'h', gameId: 'X1', day: s.day, buy: { weapon: 1, sugar: 0, whip: 0, rep: 0, soldiers: 2 }, recruits: { [mine]: 2 }, place: {}, attacks: [{ from: mine, to: 0, n: 3, retreatAt: 1 }],
+    move: { from: mine, to: 1, n: 2 }, trick: { k: 'batch', v: 'c' }, loan: false, repay: 0, breakAlly: false, recruitsTo: mine };
+  require('assert').deepStrictEqual(cleanOrders(s, real), real);
+  assert(applyAct(s, 'h', 'ally-cancel', { u: '__proto__' }, false) === null, 'requests about made-up players refused');
+  const con = applyAct(s, 'c', 'concede', {}, false);
+  assert(applyAct(con, 'c', 'reclaim', {}, false) === null, 'conceding is final');
+  const idle = JSON.parse(JSON.stringify(s)); idle.players.c.cpu = 'idle';
+  assert(applyAct(idle, 'c', 'reclaim', {}, false).players.c.cpu === null, 'an away player can take back control');
+  const nk = JSON.parse(JSON.stringify(s)); nk.players.c.nick = 'Someone';
+  assert(!('nick' in forgetPlayer(nk, 'c').players.c), 'nickname goes with the account');
+  console.log('hostile input ok');
 }
 // nicknames: word list, allow list, and the lobby's time label
 {
