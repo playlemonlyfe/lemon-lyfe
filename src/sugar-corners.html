@@ -99,6 +99,8 @@ p{margin:0}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .eyebrow{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
 .banner{border:1px solid var(--lemon);color:var(--ink);background:var(--surface);border-radius:10px;padding:10px 12px;font-size:14px}
+.netbar{display:flex;align-items:center;gap:10px;flex:0 0 auto;border-width:2px}.netbar span{flex:1;min-width:0}.netbar .btn{flex:0 0 auto}.netbar.off{border-color:var(--bad)}.netbar.ok{border-color:var(--good)}
+.backtoast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:200;width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;background:#141414;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:10px 16px;border-radius:14px;pointer-events:none}
 .btn{font:inherit;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 14px;cursor:pointer;min-height:40px}
 .btn.primary{background:var(--lemon);border-color:var(--lemon-ink);color:var(--lemon-ink)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
@@ -1304,12 +1306,12 @@ function render(){
   const app=document.getElementById('app');
   if(!loaded){return}
   if(!db){app.innerHTML=`<div class="panel"><h2>Can't reach the game</h2><p class="muted">Check your connection and reload the page.</p></div>`;return}
-  let html=(navOpen?'<div class="navscrim" data-act="nav-close"></div>':'')+(notice?`<div class="banner" role="status">${esc(notice)}</div>`:'');
+  let html=(navOpen?'<div class="navscrim" data-act="nav-close"></div>':'')+netBar()+(notice?`<div class="banner" role="status">${esc(notice)}</div>`:'');
   if(!canWrite)html+=`<div class="banner">You can watch, but you can't send orders yet. Ask the host to share this page with you as an <strong>Editor</strong>.</div>`;
   if(!st||st.status==='lobby'){app.innerHTML=html+(tab==='rules'?`<div class="row"><button class="btn" data-act="tab" data-tab="board">← Back to the lobby</button></div>`+rulesView():lobbyView());return}
 
   if(tab==='orders')tab='board';
-  if(tab!=='board'){const dot=morningPending()||(iPlay()&&(!hasOrder(me)||dirty));html+=`<nav class="pagepills" aria-label="Pages"><button class="pp-back" data-act="tab" data-tab="board">← Board${dot?' •':''}</button>${[['crews','Crews'],['log','Log'],['rules','Rules']].map(([k,v])=>`<button data-act="tab" data-tab="${k}" aria-current="${tab===k}">${v}</button>`).join('')}</nav>`}
+  if(tab!=='board'){const dot=morningPending()||(iPlay()&&(!orderIn(me)||dirty));html+=`<nav class="pagepills" aria-label="Pages"><button class="pp-back" data-act="tab" data-tab="board">← Board${dot?' •':''}</button>${[['crews','Crews'],['log','Log'],['rules','Rules']].map(([k,v])=>`<button data-act="tab" data-tab="${k}" aria-current="${tab===k}">${v}</button>`).join('')}</nav>`}
   const adHtml=adGate();
   if(adHtml){app.innerHTML=adHtml;app.classList.add('locked');return}
   if(tab==='crews')html+=crewsView();else if(tab==='log')html+=logView();else if(tab==='rules')html+=rulesView();else html+=boardView();
@@ -1360,7 +1362,7 @@ function scoutSheet(){const u=scoutOpen;if(!u||!st.players[u])return'';const p=s
 function renderHeader(){
   const s=document.getElementById('status'),t=document.getElementById('tabs');
   if(!st||st.status==='lobby'){s.innerHTML=st?`<span class="chip">Lobby</span>`:'';t.hidden=true;{const ms=document.getElementById('menuslot');if(ms)ms.innerHTML=''}document.documentElement.classList.remove('navopen');return}
-  const alive=humansAlive(st),inN=alive.filter(hasOrder).length,p=myP();
+  const alive=humansAlive(st),inN=alive.filter(orderIn).length,p=myP();
   let bits=`<span class="chip">${st.status==='setup'?(st.mode==='game'?'Setup':'Setup day'):st.status==='over'?'Final':DW()+' '+st.day+(st.maxDays&&!st.target&&st.mode!=='game'?`<span class="of">/${st.maxDays}</span>`:'')}</span>`;
   if(st.status==='active'&&st.sudden&&!st.target){const n=st.sudden-st.day;if(n<=0)bits+=`<span class="chip sdchip on" title="Sudden Death: every crew loses ${1+Math.floor((st.day-st.sudden)/SD_RAMP)} least-guarded corner${1+Math.floor((st.day-st.sudden)/SD_RAMP)>1?'s':''} tonight">⏳<span class="sdl"> Sudden Death</span></span>`;else if(n<=5)bits+=`<span class="chip sdchip" title="Sudden Death starts on turn ${st.sudden}">⏳<span class="sdl"> in</span> ${n}</span>`}
   if(st.status==='active'){const e=evToday(st),nx=nextMarket(st);
@@ -1373,7 +1375,7 @@ function renderHeader(){
   {const ms=document.getElementById('menuslot');if(ms)ms.innerHTML=TUT?`<button class="menubtn tutexit" data-tut="skip" aria-label="Exit the tutorial">✕ Exit</button>`:`<button class="menubtn" data-act="nav-t" aria-expanded="${navOpen}" aria-controls="tabs">${navOpen?'Close ✕':'Menu ☰'}</button>`}
   s.innerHTML=bits;{const tp=document.querySelector('.top');if(tp)document.documentElement.style.setProperty('--toph',tp.offsetHeight+'px');document.documentElement.classList.toggle('navopen',!!navOpen)}t.hidden=!navOpen;{const tp=document.querySelector(".top");if(tp){tp.classList.toggle("hasdad",!!(p&&p.loan));tp.classList.toggle("hasally",!!(p&&allyOf(st,me)))}}
   const tabs=[['crews','Crews'],['log','Log'],['rules','Rules']];const tipsBtn=`<div class="menurow"><span class="menubig"><button class="btn primary navb" data-act="tips-reset">💡 Show tips again</button>${TUT?'':'<button class="btn primary navb" data-act="tut-go">🎓 Tutorial</button>'}</span><button class="soundbtn ${sndOn?'on':''}" data-act="sound-t" aria-pressed="${sndOn}">${sndOn?'🔊 Sound on':'🔇 Sound off'}</button></div>`;
-  t.innerHTML=info+(navOpen?meDrawer()+adminDrawer():'')+(navOpen?tipsBtn:'')+`<div class="tabrow">`+tabs.map(([k,v])=>`<button data-act="tab" data-tab="${k}" aria-current="${tab===k}">${v}${k==='board'&&(morningPending()||(iPlay()&&(!hasOrder(me)||dirty)))?' •':''}</button>`).join('')+`</div>`;
+  t.innerHTML=info+(navOpen?meDrawer()+adminDrawer():'')+(navOpen?tipsBtn:'')+`<div class="tabrow">`+tabs.map(([k,v])=>`<button data-act="tab" data-tab="${k}" aria-current="${tab===k}">${v}${k==='board'&&(morningPending()||(iPlay()&&(!orderIn(me)||dirty)))?' •':''}</button>`).join('')+`</div>`;
 }
 function crewColor(u){return st.players[u]?.color||'#888'}
 const STAMPS={def:'<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="currentColor"/></svg>DEFENDED!',took:'TAKEN!',loan:'LOAN APPROVED',news:'',trick:'',ally:'ALLIANCE!',betray:'BETRAYED!',free:'DEBT FREE!',dad:'GROUNDED!',door:'DAD’S AT THE DOOR!'};
@@ -1894,7 +1896,7 @@ let dayPhase='shop',phaseKey='',movePick=null,movePop=null;
 const STEPS=[['roll','Roll'],['shop','Shop'],['attack','Attack'],['move','Move'],['review','Review']];
 function syncPhase(){const k=st.gameId+':'+st.day+':'+me;if(phaseKey!==k){phaseKey=k;dayPhase=hasOrder(me)?'review':'shop';movePick=null;movePop=null;atkPop=null;pick={from:null,to:null}}}
 function phaseBar(){
-  const mp=morningPending(),cur=mp?'roll':dayPhase,idx=STEPS.findIndex(x=>x[0]===cur),sentOk=hasOrder(me)&&!dirty;
+  const mp=morningPending(),cur=mp?'roll':dayPhase,idx=STEPS.findIndex(x=>x[0]===cur),sentOk=hasOrder(me)&&!dirty&&!isUnsent(me);
   return `<nav class="phases" aria-label="Steps for ${DW()} ${st.day}">${STEPS.map(([k,v],j)=>{const done=(j<idx)||(k==='review'&&sentOk);
     return `<button class="ph ${k===cur?'cur':''} ${done?'done':''}" ${!mp&&k!=='roll'?`data-act="phase" data-p="${k}"`:'disabled'} aria-current="${k===cur?'step':'false'}"><span class="n">${done&&k!==cur?'✓':j+1}</span>${v}</button>`}).join('')}</nav>`}
 function phaseNav(back,next,label){return `<div class="row phase-nav">${back?`<button class="btn" data-act="phase" data-p="${back}">Back</button>`:''}${next?`<button class="btn primary" data-act="phase" data-p="${next}">${label}</button>`:''}</div>`}
@@ -2006,7 +2008,7 @@ function movePopView(){
   h+=`<div class="row"><button class="btn primary" data-act="mvp-ok" ${mx<1?'disabled':''}>${draft.move?'Update move':'Set move'}</button><button class="btn" data-act="mvp-cancel">Cancel</button>${draft.move?'<button class="linkbtn" data-act="mvp-del">Remove move</button>':''}</div></div>`;
   return h}
 function reviewPanel(){
-  const p=myP(),b=draft.buy,left=cashLeft(),sent=hasOrder(me),ok=sent&&!dirty;
+  const p=myP(),b=draft.buy,left=cashLeft(),sent=hasOrder(me),ok=sent&&!dirty,going=ok&&isUnsent(me);
   const CN={weapon:'Weapon',sugar:'Sugar',whip:'Rideshare',rep:'Street Cred'},items=[];
   ['weapon','sugar','whip','rep'].forEach(c=>{if(b[c])items.push(ochip(`${CN[c]}: ${esc(TIERS[c][p[c]+b[c]].n)}`,`data-act="go-shop" data-t="upgrades"`,`data-act="del-up" data-cat="${c}"`,CN[c]+' upgrade'))});
   if(b.soldiers)items.push(ochip(`<b>${b.soldiers}</b> recruit${b.soldiers>1?'s':''}`,'data-act="go-shop" data-t="recruits"','data-act="rec-clear"','recruits'));
@@ -2017,8 +2019,8 @@ function reviewPanel(){
   draft.attacks.forEach((a,k)=>items.push(ochip(`<span class="oc-i oc-atk">${ICONS.atk}</span>${esc(labelS(st,a.from))} → ${esc(labelS(st,a.to))} <b>${a.n}</b>`,`data-act="atk-edit" data-k="${k}"`,`data-act="atk-del" data-k="${k}"`,`attack ${label(st,a.from)} to ${label(st,a.to)}`)));
   if(draft.move){const m=draft.move;items.push(ochip(`<span class="oc-i oc-mv">${ICONS.mv}</span>${esc(labelS(st,m.from))} → ${esc(labelS(st,m.to))} <b>${m.n}</b>`,'data-act="mv-edit"','data-act="mv-del"','move'))}
   let h=`<div class="panel"><span class="revhead">Your orders <span class="small muted">· tap to edit, ✕ to cancel</span></span><div class="olist">${items.join('')||'<span class="small muted">No orders this turn. You can still send.</span>'}</div>
-  <p class="small muted oneline">${ok?`<span class="ok">Waiting on ${humansAlive(st).filter(u=>!hasOrder(u)).length} more crew${humansAlive(st).filter(u=>!hasOrder(u)).length===1?'':'s'}.</span> You can still make changes.`:`Ends ${st.mode==='game'?'in '+clockText():esc(fmtTime(st.nextResolveAt))} or when everyone’s in.`} <span class="${left<0?'bad':''}">$${left} left</span></p>
-  <div class="row phase-nav"><button class="btn" data-act="phase" data-p="move">Back</button><button class="btn primary" data-act="submit" ${left<0||!canWrite||ok?'disabled':''}>${ok?'Waiting…':sent?'Update orders':'Send orders'}</button></div></div>`;
+  <p class="small muted oneline">${going?'Sending your orders…':ok?`<span class="ok">Waiting on ${humansAlive(st).filter(u=>!hasOrder(u)).length} more crew${humansAlive(st).filter(u=>!hasOrder(u)).length===1?'':'s'}.</span> You can still make changes.`:`Ends ${st.mode==='game'?'in '+clockText():esc(fmtTime(st.nextResolveAt))} or when everyone’s in.`} <span class="${left<0?'bad':''}">$${left} left</span></p>
+  <div class="row phase-nav"><button class="btn" data-act="phase" data-p="move">Back</button><button class="btn primary" data-act="submit" ${left<0||!canWrite||ok?'disabled':''}>${going?'Sending…':ok?'Waiting…':sent?'Update orders':'Send orders'}</button></div></div>`;
   return h}
 let replay=null;
 const nightKey=()=>'sc-night-'+(st&&st.gameId)+'-'+realMe;
@@ -2268,7 +2270,7 @@ function placePanel(){
   return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><div><span class="bigcount ${left?'':'ok'}">${left}</span> <span class="muted small">of ${START_SOLDIERS} to place</span></div>
     <div class="seg" role="group" aria-label="What a tap does" style="min-width:170px"><button data-act="pmode" data-m="add" aria-pressed="${placeMode==='add'}">+ Add</button><button data-act="pmode" data-m="remove" aria-pressed="${placeMode==='remove'}">− Remove</button></div></div>
   <div class="youare" style="--crew:${esc(crewColor(me))}">${avatar(charOf(me),crewColor(me),32)}<span><b>You're ${esc(myP().name)}</b> · ${placeMode==='add'?`tap your <i class="sw"></i><b class="cn">${COLOR_NAME[crewColor(me)]||'glowing'}</b> corners`:'tap a ringed corner to take one back'}</span></div>
-  <div class="row pl-tools"><button class="btn" data-act="pl-even">Spread evenly</button><button class="btn" data-act="pl-clear" ${placedCount()?'':'disabled'}>Clear</button></div><div class="row phase-nav"><button class="btn primary" style="flex:1" data-act="submit" ${canWrite&&(dirty||!sent)?'':'disabled'}>${sent&&!dirty?'Placement sent ✓':sent?'Update placement':'Send placement'}</button></div></div>${vm==='panel'?showcase():''}`}
+  <div class="row pl-tools"><button class="btn" data-act="pl-even">Spread evenly</button><button class="btn" data-act="pl-clear" ${placedCount()?'':'disabled'}>Clear</button></div><div class="row phase-nav"><button class="btn primary" style="flex:1" data-act="submit" ${canWrite&&(dirty||!sent)?'':'disabled'}>${sent&&!dirty?(isUnsent(me)?'Sending…':'Placement sent ✓'):sent?'Update placement':'Send placement'}</button></div></div>${vm==='panel'?showcase():''}`}
 // Upgrade cards lead with what you'd be buying; what you have now is the small print.
 const UPV={weapon:t=>`Fights roll 1–${t.d}`,sugar:t=>`Sales roll 1–${t.d}`,whip:t=>`${WHIP_ATK[TIERS.whip.indexOf(t)]} attacks × ${t.cap} kids`,rep:t=>`${repStr(t.b)} on every fight`};
 const UPS={weapon:t=>`1–${t.d}`,sugar:t=>`1–${t.d}`,whip:t=>`${WHIP_ATK[TIERS.whip.indexOf(t)]}×${t.cap}`,rep:t=>repStr(t.b)};
@@ -2296,7 +2298,7 @@ function crewsView(){
   const ml=st.status==='active'?marketList(st,4):[];
   let h=(ml.length?`<div class="panel marketsched"><span class="eyebrow">Market Days · every ${MARKET_EVERY} turns</span><div class="mkrow">${ml.map(m=>{const now=m.day===st.day;return `<div class="mk ${now?'now':''}"><span class="ni ${now?'k-'+m.k:'k-mystery'}">${now?STREET_ICON[m.k]:'?'}</span><b>${DW()} ${m.day}</b><small>${now?STREET[m.k].n:'Surprise'}</small></div>`}).join('')}</div></div>`:'')+`<div class="crews">`+seatOrder(st).map(u=>{const p=st.players[u],w=TIERS.weapon[p.weapon],s=TIERS.sugar[p.sugar],v=TIERS.whip[p.whip],r=TIERS.rep[p.rep];
     return `<div class="crew ${p.alive===false?'out':''}" style="border-left-color:${esc(p.color)}"><div class="row" style="justify-content:space-between"><div class="crewhead">${avatar(charOf(u),p.color,44)}<div class="who"><h3>${esc(p.name)}${u===me?' (you)':''}</h3>${CHAR_BY[charOf(u)]?`<span class="small muted">${CHAR_BY[charOf(u)].name} “${CHAR_BY[charOf(u)].nick}”</span>`:''}${u===me&&iPlay()?'<button class="linkbtn" style="padding-left:0;text-align:left" data-act="crew-pick">Change character</button>':''}</div></div>
-    <span class="small ${p.alive===false?'bad':hasOrder(u)?'ok':'muted'}">${p.alive===false?'Out':p.cpu==='conceded'?'Conceded · computer':p.cpu==='idle'?'Away · computer':p.bot?'Computer':st.status==='over'?'':hasOrder(u)?'Orders in':'Thinking…'}</span></div>
+    <span class="small ${p.alive===false?'bad':orderIn(u)?'ok':'muted'}">${p.alive===false?'Out':p.cpu==='conceded'?'Conceded · computer':p.cpu==='idle'?'Away · computer':p.bot?'Computer':st.status==='over'?'':orderIn(u)?'Orders in':'Thinking…'}</span></div>
     ${allyBox(u)}${u!==me&&p.alive!==false&&(st.status==='active'||st.status==='over')?`<button class="scoutbtn" data-act="scout" data-u="${esc(u)}">${adSeen('scout-'+u)||!adsOn()?'🔍 Scouting report':'🔒 Scouting report <small>· watch an ad</small>'}</button>`:''}<dl class="stats"><dt>Corners</dt><dd>${cornersOf(st,u).length}</dd><dt>Recruits</dt><dd>${soldiersOf(st,u)}</dd><dt>Cash</dt><dd>$${p.cash}</dd>
     <dt>Weapons</dt><dd>${esc(w.n)} 1–${w.d}</dd><dt>Sugar</dt><dd>${esc(s.n)} 1–${s.d}</dd><dt>Rideshare</dt><dd>${esc(v.n)} · ${WHIP_ATK[p.whip]} × ${v.cap}</dd><dt>Street Cred</dt><dd class="${r.b<0?'bad':''}">${esc(r.n)} ${repStr(r.b)}</dd><dt>Intersections</dt><dd>${fullInters(st,u)} full (+1 defense each)</dd><dt>Blocks</dt><dd>${blockCount(st,u)} (+${3*blockCount(st,u)})</dd>${saltyLeft(st,u)?`<dt>Salty</dt><dd class="bad">−1 on fights · ${saltyLeft(st,u)} turn${saltyLeft(st,u)>1?'s':''} left</dd>`:''}${allyOf(st,u)?`<dt>Ally</dt><dd>${esc(st.players[allyOf(st,u)].name)}${activeAlly(st,u)?` · ${st.players[u].allyUntil-st.day+1} turn${st.players[u].allyUntil-st.day?'s':''} left`:' · starts next turn'}</dd>`:''}${p.loan?`<dt>Dad Meter</dt><dd class="${dadStage(p.loan,bankCfg(st).meter)>=3?'bad':''}">${p.loan.bars}/${bankCfg(st).meter} · owes $${p.loan.owe}</dd>`:''}</dl></div>`}).join('')+`</div>`;
   h+=scoutSheet();
@@ -2530,9 +2532,11 @@ document.addEventListener('click',async e=>{
   if(act==='rec-clear'){draft.buy.soldiers=0;draft.recruits={};dirty=true;return render()}
   if(act==='atk-del'){draft.attacks.splice(+el.dataset.k,1);atkPop=null;pick={from:null,to:null};dirty=true}
   if(act==='mv-del'){draft.move=null;movePop=null;movePick=null;dirty=true}
+  if(act==='send-now'){lastKick=Date.now();if(window.LL&&LL.reconnect)LL.reconnect();return}
+  if(act==='note-ok'){sendNote=null;return render()}
   if(act==='submit'){const o=JSON.parse(JSON.stringify(draft));if(o.buy.soldiers)o.recruitsTo=recruitDest();o.recruits=Object.fromEntries(Object.entries(o.recruits||{}).filter(([k,v])=>v>0));
     Object.assign(o,{gameId:st.gameId,day:st.day,uid:me,at:Date.now()});
-    return save(async()=>{await db.doc('orders/'+me).set(o);dirty=false;orders[me]=o;lastAttempt=0;if(!serverNights()&&!resolving){resolving=true;try{await doResolve(false)}catch(e){console.warn(e)}finally{resolving=false}}})}
+    return sendOrders(o)}
   render();
 });
 document.addEventListener('change',e=>{const el=e.target;
@@ -2548,6 +2552,87 @@ document.addEventListener('pointerup',e=>{if(swipeX==null)return;const dx=e.clie
 document.addEventListener('keydown',e=>{if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&e.target.closest&&e.target.closest('.cs')){e.preventDefault();csDir=e.key==='ArrowRight'?1:-1;csIdx=((csIdx??0)+csDir+CHARS.length)%CHARS.length;csAt=Date.now();render();const b=document.querySelector('.cs-thumb.on');if(b)b.focus()}});
 document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(render,0)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(atkPop||movePop)){atkPop=null;movePop=null;render();return}if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('g.c')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
+
+/* ---------- sending orders: keep trying until the server has them ----------
+   The database client holds a write and retries it while the app is open. This keeps the player posted meanwhile, nudges the
+   connection, and saves the orders on the phone so they still go out if the app is closed and opened again. */
+let unsent={},unsentLoaded=false,sendNote=null,sendTick=null,lastKick=0; // unsent: player id -> {o: the orders, had: earlier orders are already in, prev, since, slow}
+const nowOrder=o=>!!(o&&st&&o.gameId===st.gameId&&o.day===st.day);
+const isUnsent=u=>!!unsent[u]&&nowOrder(unsent[u].o);
+const orderIn=u=>hasOrder(u)&&(!isUnsent(u)||unsent[u].had);
+const offline=()=>!TUT&&navigator.onLine===false;
+function keepUnsent(){if(!serverNights())return;const m={};for(const u in unsent)m[u]={o:unsent[u].o,had:unsent[u].had};LL.keepUnsent(m)}
+/* The server's copy of a player's orders. Newer orders still on their way out stay on screen. */
+function gotOrder(u,o){const r=unsent[u];if(r&&isUnsent(u)&&(!o||!(o.at>=r.o.at))){r.prev=o;orders[u]=r.o}else if(o)orders[u]=o;else delete orders[u]}
+function sendOrders(o){const u=o.uid,r={o,had:orderIn(u),prev:isUnsent(u)?unsent[u].prev:orders[u],since:Date.now()};
+  unsent[u]=r;orders[u]=o;dirty=false;notice='';sendNote=null;lastAttempt=0;keepUnsent();watchUnsent();render();
+  return db.doc('orders/'+u).set(o).then(()=>ordersSent(r),e=>ordersRefused(r,e))}
+async function ordersSent(r){const u=r.o.uid;if(unsent[u]!==r)return;
+  if(st&&!nowOrder(r.o))return settleUnsent(); // the night already ran
+  delete unsent[u];keepUnsent();if(r.slow||r.restored)sayNote("You're connected again. Your orders went through.",true);render();
+  if(!serverNights()&&!resolving){resolving=true;try{await doResolve(false)}catch(e){console.warn(e)}finally{resolving=false}render()}}
+/* The server said no (this is not a lost connection): put the plan back so nothing is lost. */
+function ordersRefused(r,e){console.warn(e);const u=r.o.uid;if(unsent[u]!==r)return;delete unsent[u];keepUnsent();if(r.prev)orders[u]=r.prev;else delete orders[u];
+  if(u===me&&nowOrder(r.o)&&!dirty){draftKey='';ensureDraft();draft=Object.assign(blankDraft(),JSON.parse(JSON.stringify(r.o)));dirty=true}
+  notice="Couldn't send your orders. Try again in a moment.";render()}
+/* Orders whose night has already run: say so if they missed it. */
+function settleUnsent(){if(!st)return;for(const u in unsent){const r=unsent[u],o=r.o;if(nowOrder(o))continue;delete unsent[u];keepUnsent();
+    if(u!==me||o.gameId!==st.gameId||st.day<=o.day)continue;const p=st.players[u]||{},what=o.day===0?'setup':DW().toLowerCase()+' '+o.day;
+    if((p.missed|0)>=st.day-o.day)sayNote(`Your orders for ${what} didn't get through before the night ran, so they didn't count.`);
+    else if(r.had)sayNote(`Your last change for ${what} may not have got through before the night ran.`)}}
+/* The app was closed before the orders got through: pick them up again. */
+function restoreUnsent(){if(unsentLoaded||!st||!serverNights())return;unsentLoaded=true;const m=LL.unsent();
+  for(const u in m){const o=m[u]&&m[u].o;if(!o||unsent[u]||!myCrew(u))continue;const r=unsent[u]={o,had:!!m[u].had,since:Date.now(),restored:true};
+    if(!nowOrder(o))continue;orders[u]=o;watchUnsent();
+    (async()=>{const ref=db.doc('orders/'+u);
+      for(;;){try{const s=await ref.get();if(unsent[u]!==r)return;if(s.exists&&s.data().at>=o.at)return ordersSent(r);break} // they did arrive, or newer ones did
+        catch(e){await new Promise(f=>setTimeout(f,4000));if(unsent[u]!==r)return}}
+      if(!nowOrder(o))return settleUnsent();
+      return ref.set(o).then(()=>ordersSent(r),e=>ordersRefused(r,e))})()}}
+function watchUnsent(){if(sendTick)return;sendTick=setInterval(()=>{const l=Object.values(unsent),now=Date.now();if(!l.length){clearInterval(sendTick);sendTick=null;return}
+  l.forEach(r=>{if(!r.slow&&now-r.since>(offline()?500:5000)){r.slow=true;render()}});
+  if(l.some(r=>r.slow)&&now-lastKick>15000&&!offline()&&!document.hidden){lastKick=now;if(window.LL&&LL.reconnect)LL.reconnect()}},1000)}
+function sayNote(t,ok){const n=sendNote={t,ok:!!ok};if(ok)setTimeout(()=>{if(sendNote===n){sendNote=null;render()}},6000)}
+function netBar(){const r=isUnsent(me)?unsent[me]:null;
+  if(r&&r.slow)return `<div class="banner netbar off" role="alert"><span><b>${r.had?"Your change hasn't been sent yet.":"Your orders haven't been sent yet."}</b> The connection dropped. Keep the app open and we'll keep trying.</span><button class="btn" data-act="send-now">Try now</button></div>`;
+  if(sendNote&&!(sendNote.ok&&offline()))return `<div class="banner netbar ${sendNote.ok?'ok':'off'}" role="status"><span>${esc(sendNote.t)}</span><button class="btn" data-act="note-ok">OK</button></div>`;
+  return offline()?'<div class="banner netbar off" role="status"><span><b>No connection.</b> The game catches up as soon as you\'re back online.</span></div>':''}
+if(!TUT){['online','offline'].forEach(n=>window.addEventListener(n,()=>{if(loaded)render()}));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Object.keys(unsent).length&&window.LL&&LL.reconnect){lastKick=Date.now();LL.reconnect()}})}
+
+/* ---------- the phone's back button (Android) ----------
+   Closes whatever is open on top, then goes back a step or a screen. On the board itself it asks for a second press,
+   then sends the app to the background, so the game is still there afterwards. */
+const BACK_CLOSE=['scout-close','ad-cancel','pop-cancel','mvp-cancel','dad-later','ally-later','sur-decline','cprompt-fight','reset-no','concede-no'];
+const BACK_PHASE={attack:'shop',move:'attack',review:'move'};
+let backAt=0;
+function backToast(t){let d=document.getElementById('backtoast');if(d)d.remove();d=document.createElement('div');d.id='backtoast';d.className='backtoast';d.setAttribute('role','status');d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2500)}
+/* First press: say what a second one does. Returns true on the second press. */
+function backTwice(t){if(Date.now()-backAt<2500){backAt=0;return true}backAt=Date.now();backToast(t);return false}
+/* Handles one press. False = nothing left to go back to, so leave the app. */
+function goBack(){
+  const tap=q=>{const b=document.querySelector(q);if(b)b.click();return !!b},act=(a,x='')=>tap(`[data-act="${a}"]${x}`),index=()=>rMode==='all'&&act('rulesmode','[data-m="index"]');
+  const ae=document.activeElement;if(ae&&ae.blur&&ae!==document.body)ae.blur();
+  if(TUT){if(tap('[data-tut="back"]'))return true;if(backTwice('Press back again to leave the tutorial.'))tutExit();return true}
+  if(window.LL_TITLE)return window.LL_TITLE!=='menu'&&(window.LL_TITLE==='rules'&&index()||tap('[data-ll="tt-menu"]'));
+  if(!loaded)return tap('[data-ll="switch"]');
+  if(BACK_CLOSE.some(a=>act(a)))return true;
+  if(reactOpen){reactOpen=false;render();return true}
+  if(navOpen){navOpen=false;render();return true}
+  if(st&&crewPickOpen&&tab==='crews')return act('crew-pick');
+  if(tab==='rules'&&index())return true;
+  if(tab!=='board'){setTab('board');return true}
+  if(!st||st.status==='lobby'){if(lobbyPick&&act('lobby-pick')||!st&&lobbyAdv&&act('ladv'))return true;return tap('[data-ll="switch"]')}
+  if(!adState){
+    if(replay){if(replay.live)skipReplay();else setTab('log');return true}
+    if(scoreOpen){scoreOpen=false;render();return true}
+    if(trickPick){trickPick=null;notice='';render();return true}
+    if(movePick!=null||pick.from!=null||pick.to!=null){movePick=null;pick={from:null,to:null};restoreZoom();render();return true}
+    if(isPlanning()&&!salesShowing()&&BACK_PHASE[dayPhase]&&!(hasOrder(me)&&!dirty))return act('phase',`[data-p="${BACK_PHASE[dayPhase]}"]`);
+    if(st.status==='over'&&window.LL&&LL.menu){LL.menu();return true}}
+  return !backTwice(isUnsent(me)?"Your orders haven't been sent yet. Press back again to leave anyway.":'Press back again to leave the app.')}
+{const C=window.Capacitor,A=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.App;
+  if(A)A.addListener('backButton',()=>{let stay=false;try{stay=goBack()}catch(e){console.warn('back',e)}if(!stay)A.minimizeApp()})}
 
 /* ---------- day resolution ---------- */
 async function doResolve(force){
@@ -2836,7 +2921,7 @@ function waitLobby(k){if(!serverNights())return;const w=lobbyWait={k,at:Date.now
   setTimeout(()=>{if(lobbyWait!==w)return;lobbyWait=null;notice="The server didn't answer. Check your connection and try again.";render()},45000)}
 /* With the server running nights, each device only reads its own orders (and its test crews'). */
 function syncOrderSubs(){if(!serverNights()||!db)return;const ids=[realMe].concat(st&&st.players?Object.keys(st.players).filter(u=>st.players[u]&&st.players[u].ctrl===realMe):[]);
-  ids.forEach(u=>{if(!u||ordSubs[u])return;ordSubs[u]=1;db.doc('orders/'+u).onSnapshot(s=>{if(s.exists)orders[u]=s.data();else delete orders[u];if(!dirty)draftKey='';render()},e=>{})})}
+  ids.forEach(u=>{if(!u||ordSubs[u])return;ordSubs[u]=1;db.doc('orders/'+u).onSnapshot(s=>{gotOrder(u,s.exists?s.data():null);if(!dirty)draftKey='';render()},e=>{})})}
 /* ---------- boot ---------- */
 (async function boot(){
   if(TUT){db=memDb();me=realMe='you';tab='board';document.documentElement.classList.add('tutmode')}else{
@@ -2844,8 +2929,11 @@ function syncOrderSubs(){if(!serverNights()||!db)return;const ids=[realMe].conca
   }
   if(!db){loaded=true;render();return}
   stateRef=db.doc('game/state');
+  /* No answer from the server yet: say so, rather than leave the last screen up. The connection keeps retrying by itself. */
+  if(!TUT){const wait=(ms,h,p)=>setTimeout(()=>{if(loaded)return;document.getElementById('app').innerHTML=navRow()+`<div class="panel"><h2>${h}</h2><p class="muted">${p}</p></div>`},ms);
+    wait(700,'Loading the block…','Checking who holds which corner.');wait(8000,"Can't reach the game yet","Check your connection. We'll keep trying, and your game opens as soon as you're back online.")}
   if(TUT)await stateRef.set(tutState());
-  stateRef.onSnapshot(s=>{st=s.exists?normalizeNames(JSON.parse(JSON.stringify(s.data()))):null;loaded=true;if(st&&sel!=null&&(!st.corners||sel>=st.corners.length))sel=null;if(!st||!st.players||!st.players[me]||(me!==realMe&&st.players[me].ctrl!==realMe))me=realMe;if(lobbyWait&&st&&st.players&&st.players[realMe])lobbyWait=null;syncOrderSubs();render();maybeResolve()},
+  stateRef.onSnapshot(s=>{st=s.exists?normalizeNames(JSON.parse(JSON.stringify(s.data()))):null;loaded=true;if(st&&sel!=null&&(!st.corners||sel>=st.corners.length))sel=null;if(!st||!st.players||!st.players[me]||(me!==realMe&&st.players[me].ctrl!==realMe))me=realMe;if(lobbyWait&&st&&st.players&&st.players[realMe])lobbyWait=null;restoreUnsent();settleUnsent();syncOrderSubs();render();maybeResolve()},
     e=>{loaded=true;notice="Lost the connection to the board. Reload the page.";render()});
   db.doc('game/prev').onSnapshot(s=>{hasPrev=!!(s.exists&&s.data().state);render()},e=>{});
   db.collection('reacts').onSnapshot(onReacts,e=>{});

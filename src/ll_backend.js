@@ -93,7 +93,15 @@ window.LL=(()=>{
       get:async p=>val(await F.getDoc(ref(p))),
       set:(p,o)=>F.setDoc(ref(p),wrap(o)),
       del:p=>F.deleteDoc(ref(p)),
-      listen:(p,cb,err)=>F.onSnapshot(ref(p),s=>cb(val(s)),err),
+      /* With no connection, a missing document only means the server hasn't answered yet, so wait rather than report it gone. */
+      listen:(p,cb,err)=>{let last;return F.onSnapshot(ref(p),{includeMetadataChanges:true},s=>{if(!s.exists()&&s.metadata.fromCache)return;
+        const j=s.exists()?s.data().j:null;if(j===last)return;last=j;cb(j==null?null:JSON.parse(j))},err)},
+      /* Start the connection over now instead of waiting for the next automatic retry. Writes still waiting are kept. */
+      reconnect:async()=>{try{await F.disableNetwork(fs)}finally{await F.enableNetwork(fs)}},
+      /* Orders saved from a game that isn't open: send them if their turn is still on. True = done with them. */
+      resend:async(c,o)=>{const at=(...p)=>F.doc(fs,'games',c,...p),[s,cur]=(await Promise.all([F.getDocFromServer(at('game','state')),F.getDocFromServer(at('orders',o.uid))])).map(val);
+        if(!s||s.gameId!==o.gameId)return true;if(s.day!==o.day)return false; // the game itself tells the player they were late
+        if(!cur||!(cur.at>=o.at))await F.setDoc(at('orders',o.uid),wrap(o));return true},
       list:async p=>(await F.getDocs(col(p))).docs.map(d=>({id:d.id,obj:JSON.parse(d.data().j)})),
       listenCol:(p,cb,err)=>F.onSnapshot(col(p),q=>cb(q.docs.map(d=>({id:d.id,obj:JSON.parse(d.data().j)}))),err),
       txn:(p,fn)=>F.runTransaction(fs,async t=>{const s=await t.get(ref(p));const r=fn(val(s));if(r.write!==undefined)t.set(ref(p),wrap(r.write));return r.ret}),
@@ -126,6 +134,8 @@ window.LL=(()=>{
       list:async p=>listOf(p),
       listenCol:(p,cb)=>{let last;const f=()=>{const l=listOf(p),s=JSON.stringify(l);if(s!==last){last=s;cb(l)}};subs.push(f);later(f);return()=>{}},
       txn:async(p,fn)=>{const r=fn(read(p));if(r.write!==undefined){store.set(K(p),JSON.stringify(r.write));later(fire)}return r.ret},
+      reconnect:async()=>{},
+      resend:async()=>true,
       isTester:async()=>qs.has('tester'),
       openGames:async()=>{const r=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i),m=k&&k.match(/^llmock:([A-Z0-9]+):game\/state$/);if(!m)continue;try{const o=JSON.parse(localStorage.getItem(k));if(o&&o.status==='lobby'&&o.pub!==false&&Object.keys(o.players||{}).length<(o.seats||6))r.push({code:m[1],obj:o})}catch(e){}}return r},
       myStats:async()=>qs.has('stats')?{totals:{played:12,wins:5,top2:8,conceded:1,alliances:6,loans:3,streak:2,bestStreak:3,bestRank:1,chars:{zuri:7,liam:3,kenji:2}},recent:[{won:true,rank:1,of:4,char:'zuri',mode:'points',len:'std',endedAt:Date.now()-864e5},{won:false,rank:3,of:4,char:'liam',mode:'points',len:'long',endedAt:Date.now()-3*864e5},{won:false,rank:2,of:3,char:'zuri',mode:'lcs',endedAt:Date.now()-6*864e5}]}:{totals:null,recent:[]},
@@ -133,6 +143,18 @@ window.LL=(()=>{
       reportName:async()=>({ok:true}),
       setNick:async n=>{if(n&&/f.?u.?c.?k|sh.?i.?t/i.test(n))return{ok:false,msg:"That name isn't allowed. Try another."};if(n&&n.trim().length<3)return{ok:false,msg:'Use at least 3 characters.'};store.set('llmock-nick',n||'');return{ok:true,nick:n||null}}};
   }
+
+  /* ---------- orders the server hasn't confirmed yet, kept on this phone per game ---------- */
+  const UNSENT='ll-unsent-';
+  const readUnsent=c=>{try{const m=JSON.parse(store.get(UNSENT+c)||'{}');return isObj(m)?m:{}}catch(e){return{}}};
+  function keepUnsent(m,c=code){if(Object.keys(m).length)store.set(UNSENT+c,JSON.stringify(m));else try{localStorage.removeItem(UNSENT+c)}catch(e){}}
+  /* On the start screen: send what was left over from last time, without waiting for the player to open the game. */
+  async function resendAll(){let keys=[];try{keys=Object.keys(localStorage).filter(k=>k.startsWith(UNSENT))}catch(e){}
+    for(const k of keys){const c=k.slice(UNSENT.length),m=readUnsent(c);
+      for(const u in m){const o=m[u]&&m[u].o;let done=!o;
+        if(o)for(;;){if(code)return; /* a game was opened: it looks after its own */
+          try{done=await raw.resend(c,o);break}catch(e){if(e&&e.code==='permission-denied'){done=true;break}await new Promise(r=>setTimeout(r,5000))}}
+        const now=readUnsent(c);if(done&&(!o||now[u]&&now[u].o&&now[u].o.at===o.at)){delete now[u];keepUnsent(now,c)}}}}
 
   /* ---------- the API the game expects ---------- */
   function makeDb(R){
@@ -264,7 +286,8 @@ window.LL=(()=>{
     else if(a==='acct-del-yes'&&acctDel!=='busy'){acctDel='busy';acctRedraw();try{await acct.deleteAccount()}catch(x){acctDel=true;acctMsg="Couldn't delete your account. Check your connection and try again.";acctRedraw()}}},true);
 
   /* ---------- invite box shown in the lobby ---------- */
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-ll="switch"]');if(!b)return;location.href=location.pathname+(MOCK?'?mock=1':'')});
+  const menu=()=>{location.href=location.pathname+(MOCK?'?mock=1':'')};
+  document.addEventListener('click',e=>{if(e.target.closest('[data-ll="switch"]'))menu()});
   /* Invite friends: the phone's share sheet with the game code and a link to the website, which shows
      the code and the store button (playlemonlyfe.com/?g=CODE). Returns 'shared', 'cancel', 'copied' or 'fail'. */
   const SITE='https://playlemonlyfe.com';
@@ -370,21 +393,24 @@ window.LL=(()=>{
     await ageGate();ageDone(ageBand());
     raw=MOCK?mockRaw():await firebaseRaw();
     raw.isTester().then(testerDone,()=>testerDone(false));
-    try{LL_NICK=await raw.myNick()}catch(e){}
-    if(!code)await landing();else store.set(LAST,code);
+    /* Don't hold the start screen for the nickname when the connection is slow. */
+    await Promise.race([raw.myNick().then(n=>{LL_NICK=n},()=>{}),new Promise(r=>setTimeout(r,2500))]);
+    if(!code){resendAll();await landing()}else store.set(LAST,code);
     return{db:makeDb(raw),uid};
   }
-  function fail(e){const app=document.getElementById('app'),c=String(e&&(e.code||e.message)||'');
-    const msg=/network|offline|unavailable/i.test(c)?'Check your internet connection and reload the page.'
+  function fail(e){const app=document.getElementById('app'),c=String(e&&(e.code||e.message)||''),net=navigator.onLine===false||/network|offline|unavailable|failed to fetch|import/i.test(c);
+    const msg=net?"Check your internet connection. We'll try again as soon as you're back online."
       :/admin-restricted|operation-not-allowed/i.test(c)?'Guest sign-in is switched off in Firebase (Authentication → Sign-in method → Anonymous).'
       :/permission/i.test(c)?'The database rules are blocking the game. Check the Firestore rules were published.'
-      :/not set up/i.test(c)?'This copy of the game is not connected to a database yet.':'Something went wrong. Reload the page to try again.';
-    if(app)app.innerHTML=`<div class="panel"><h2>Can't reach the game</h2><p class="muted">${esc(msg)}</p><p class="small muted">${esc(c)}</p></div>`}
+      :/not set up/i.test(c)?'This copy of the game is not connected to a database yet.':'Something went wrong.';
+    if(app)app.innerHTML=`<div class="panel"><h2>Can't reach the game</h2><p class="muted">${esc(msg)}</p><div class="row"><button class="btn primary" id="ll-retry">Try again</button></div>${net?'':`<p class="small muted">${esc(c)}</p>`}</div>`;
+    const again=()=>location.reload(),b=document.getElementById('ll-retry');if(b)b.addEventListener('click',again);
+    if(net){addEventListener('online',again);setInterval(()=>{if(navigator.onLine!==false&&!document.hidden)again()},20000)}}
   // Leave this game: forget it as the last game and go back to the start screen.
   const leave=()=>{try{localStorage.removeItem(LAST)}catch(e){}location.href=location.pathname+(MOCK?'?mock=1':'')};
   /* Ask for ad consent (EU/UK) soon after the app opens, not in the middle of a game. */
   if(ads.available())setTimeout(()=>ads.start(),1500);
   /* Report a player's nickname (lobby screen). Remembered for this visit so the button shows "Reported". */
   const report=(c,u)=>{LL_REPORTED[c+'/'+u]=1;return raw?raw.reportName(c,u).catch(()=>{}):Promise.resolve()};
-  return{connect,fail,inviteHTML,invite,leave,tester:()=>testerP,code:()=>code,account:()=>acct,acctHTML,nick:()=>LL_NICK,report,reported:(c,u)=>!!LL_REPORTED[c+'/'+u],ads};
+  return{connect,fail,inviteHTML,invite,leave,menu,unsent:()=>readUnsent(code),keepUnsent:m=>keepUnsent(m),reconnect:()=>raw?raw.reconnect().catch(e=>console.warn('reconnect',e)):null,tester:()=>testerP,code:()=>code,account:()=>acct,acctHTML,nick:()=>LL_NICK,report,reported:(c,u)=>!!LL_REPORTED[c+'/'+u],ads};
 })();

@@ -15,6 +15,11 @@ the policy pages and `app-ads.txt`; it no longer runs the game.
   before any guest account is made. Under-16s are blocked on that device until the month after they turn 16. The birthdate
   is never stored or sent: the device keeps only `ll-age` in local storage (`16` or `u16:YYYY-MM`). Ads wait for the answer.
 
+- Lost connections: orders are kept on the phone (`ll-unsent-<CODE>` in local storage) until the server confirms them, and are
+  sent again by themselves when the signal returns or the app is reopened. See "sending orders" in the game source.
+- Android back button: `goBack` in the game source closes what is open on top, then goes back a step or a screen. A new pop-up
+  needs its cancel action added to `BACK_CLOSE`.
+
 ## The website
 
 - `index.html` (landing page), `404.html`, `privacy.html`, `terms.html`, `support.html` and `delete-account.html` are
